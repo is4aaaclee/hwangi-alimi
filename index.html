@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>환기 알리미 — 교실 기록으로 보는 환기 타이밍</title>
+  <meta name="description" content="교실 온도·습도 기록을 올리면 언제 창문을 열었어야 했는지 보여 주는 서비스" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f3d35'/%3E%3Cpath d='M8 20c4-6 12-6 16 0M10 13c3-3 9-3 12 0' stroke='%23f2f5ef' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="fonts/pretendard/pretendardvariable-dynamic-subset.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div>
+        <h1>환기 알리미</h1>
+        <p class="lead">교실 온도·습도 기록을 올리면, 언제 창문을 열었어야 했는지 보여 줘요.</p>
+      </div>
+      <!-- F-01 기록 올리기 -->
+      <form class="load" id="loadForm" novalidate>
+        <button type="button" class="btn primary" id="sampleBtn">8분대 측정 기록으로 보기</button>
+        <div class="upload">
+          <label class="btn" for="fileInput">내 CSV 올리기</label>
+          <input type="file" id="fileInput" accept=".csv,text/csv" hidden />
+          <label class="start">
+            <span>측정 시작 시각</span>
+            <input type="datetime-local" id="startInput" step="1" />
+          </label>
+        </div>
+        <p class="hint" id="loadHint">micro:bit 기록처럼 <code>Time (seconds)</code> 열만 있으면 시작 시각을 함께 넣어 주세요.</p>
+      </form>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <p class="message" id="message" role="status" aria-live="polite"></p>
+
+    <!-- 날짜 고르기: 아래 칠판·리포트·그래프가 모두 이 날짜를 따른다 -->
+    <nav class="days" id="dayTabs" aria-label="날짜 고르기" hidden></nav>
+
+    <section class="stage">
+      <!-- F-02 재생 모드: 그 순간 교실 앞 화면에 뜰 안내 -->
+      <div class="board-wrap">
+        <div class="board" id="board" aria-live="polite">
+          <div class="board-top">
+            <span class="board-time" id="bTime">--:--</span>
+            <span class="board-reading" id="bReading"></span>
+          </div>
+          <p class="board-state" id="bState"><span class="dot"></span><span class="txt">기록을 불러오면 이 칠판에 그때그때 안내가 나와요</span></p>
+          <p class="board-action" id="bAction">환기 알리미</p>
+          <p class="board-reason" id="bReason">위의 ‘8분대 측정 기록으로 보기’를 눌러 시작하세요.</p>
+        </div>
+        <div class="tray" aria-hidden="true"></div>
+        <div class="player" id="player" hidden>
+          <button type="button" class="btn play" id="playBtn" aria-pressed="false">▶ 재생</button>
+          <label class="speed">
+            <span class="sr">재생 속도</span>
+            <select id="speedSel">
+              <option value="600">천천히</option>
+              <option value="250" selected>보통</option>
+              <option value="90">빠르게</option>
+            </select>
+          </label>
+          <input type="range" id="scrub" min="0" max="0" value="0" aria-label="재생 위치" />
+        </div>
+      </div>
+
+      <!-- F-03 하루 환기 리포트 -->
+      <aside class="report" id="report" hidden>
+        <h2 id="rTitle">하루 리포트</h2>
+        <dl class="facts">
+          <div><dt>창문 열기 안내</dt><dd id="rOpen"></dd></div>
+          <div><dt>환기·식는 중</dt><dd id="rVent"></dd></div>
+          <div><dt>가장 오래 데워진 때</dt><dd id="rWarm"></dd></div>
+          <div><dt>학교 기준 밖 시간</dt><dd id="rOut"></dd></div>
+        </dl>
+        <div class="mix">
+          <p class="mix-title">상태별 시간</p>
+          <div class="segbar" id="rBar"></div>
+          <ul class="legend" id="rLegend"></ul>
+        </div>
+        <p class="tip" id="rTip"></p>
+      </aside>
+    </section>
+
+    <section class="panel" id="chartPanel" hidden>
+      <div class="panel-head">
+        <h2>온도와 습도의 흐름</h2>
+        <p class="sub">위 띠의 색이 AI가 판정한 교실 상태예요. 그래프를 누르면 칠판이 그 시각으로 옮겨 가요.</p>
+      </div>
+      <div class="chart" id="chart" tabindex="0" aria-label="온도·절대습도 그래프. 왼쪽·오른쪽 화살표로 시각을 옮겨요."></div>
+      <div class="tooltip" id="tooltip" hidden></div>
+      <details class="table-view">
+        <summary>5분 단위 표로 보기</summary>
+        <div class="table-scroll"><table id="dataTable"></table></div>
+      </details>
+    </section>
+
+    <!-- F-04 판정이 맞았는지 피드백 -->
+    <section class="panel" id="feedbackPanel" hidden>
+      <div class="panel-head">
+        <h2>이 판정, 맞았나요?</h2>
+        <p class="sub">그때 교실에 있었다면 알려 주세요. 모은 의견은 모델을 다시 학습할 때 정답으로 써요.</p>
+      </div>
+      <ol class="segments" id="segments"></ol>
+      <form class="overall" id="overallForm">
+        <label for="overallNote">서비스 전체에 대한 한 줄 의견</label>
+        <div class="overall-row">
+          <input id="overallNote" maxlength="300" placeholder="예: 안내 문장이 길어서 멀리서 안 보여요" />
+          <button class="btn" type="submit">의견 보내기</button>
+        </div>
+        <p class="hint" id="overallMsg" role="status"></p>
+      </form>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap" id="modelInfo">
+      판정: 8분대 HAIP 교실 상태 분류 모델(랜덤포레스트) · 서버 함수에서 실행 · 상태는 K-means로 만든 라벨을 배운 추정이에요.
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

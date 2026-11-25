@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+.vercel/
+__pycache__/
+*.pyc
+.DS_Store
+
+# 인수인계 메모 (공개 저장소에 올리지 않음)
+_handover/
+클라우드_세션_메모_*.md
+VSCode_첫_메시지.txt

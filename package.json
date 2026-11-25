@@ -1,0 +1,14 @@
+{
+  "name": "hwangi-alimi",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "교실 온도·습도 기록으로 환기 타이밍을 알려 주는 서비스 (8분대 PPSD)",
+  "scripts": {
+    "dev": "node dev-server.mjs",
+    "test": "node tests/verify_port.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
