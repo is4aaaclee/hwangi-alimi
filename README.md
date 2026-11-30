@@ -6,6 +6,9 @@
 사람이 몸으로 느끼는 덥다·춥다는 말하지 않는다. 사람이 못 느끼는 두 가지만 알려 준다:
 ① 교실 공기가 탁해지는 중(온도·절대습도가 함께 계속 오름) ② 이제 닫을 때.
 
+- **배포 주소:** https://hwangi-alimi.vercel.app (태그 `v2.0`, 2026-11-30)
+- **시험 결과 (2026-11-30):** `verify_port` 587/587 · 균형 정확도 0.978 / `decide_cases` 18개 통과 / `api_smoke` 15개 통과 (로컬·배포 주소 모두, 배포 주소에서 피드백 저장 201)
+
 ## 기능
 
 | 번호 | 기능 | 구분 | 완성 확인 기준 |
@@ -16,6 +19,7 @@
 | F-04 | 창문 열었어요 → N분 뒤 "이제 닫으세요" | 꼭 필요 | 누르면 카운트다운, 0이 되면 소리와 함께 "이제 닫으세요" |
 | F-05 | 기록 보기 (기록 CSV 올려 되짚기) **[AI]** | 있으면 좋음 | records.html에서 DS 기록을 올리면 5분마다 상태와 안내가 나온다 (v1의 첫 화면) |
 | F-06 | 사건 기록 (창문 열기·닫기·히터) | 꼭 필요 | 누른 기록이 이 기기와 Supabase `feedback`에 남는다 (HAIP 재학습용 실제 정답) |
+| F-07 | 교실 상황 알려 주기 **[AI]** | 꼭 필요 | 칠판 아래 상황 버튼(공기청정기 빨강·히터 안 됨·더러움·냄새·답답·졸림·너무 추움)을 누르면 30분 동안 판단에 들어가고 이유에 [사람이 알려 줌] 줄이 뜬다. 자유 입력 문장은 Gemini가 상황 하나로 바꾸거나 되묻는다. 실패하면 "버튼으로 골라 주세요" |
 
 ## 판단 방법 (F-01)
 
@@ -27,7 +31,19 @@
 
 - **교실 공기 탁해지는 중**: HAIP 모델이 '데워지는 중'을 10분 넘게 내면 (`api/_lib/rules.js`). 센서가 없거나 25분 치가 모이기 전에는 사람 수(많음 20분·보통 40분·적음 60분)와 마지막 환기 시각으로 어림
 - **N분**: 1분에 떨어지는 온도 = k × (교실 온도 − 바깥 온도). k는 DS 기록의 환기 3번으로 맞춘 값(`tools/fit_cooling.py` → `api/_lib/cooling.json`). 교실이 18℃ 아래로 안 떨어지는 최대 시간(3~10분). k를 아직 안 맞췄으면 바깥 기온 규칙(10℃ 이상 10분, 0~10℃ 5분, 0℃ 미만 3분)
-- **AI 예보**: Earth-2(Colab 서버, 켜져 있을 때) → ECMWF AIFS(Open-Meteo) → 일반 예보 순서. 앞으로 비 소식이 있으면 "그 전에 환기해 두세요"
+- **AI 예보**: Earth-2(Colab 서버, 켜져 있을 때) → ECMWF AIFS(Open-Meteo `ecmwf_aifs025_single`) → 일반 예보 순서. 앞으로 비 소식이 있으면 "그 전에 환기해 두세요"
+
+## 교실 상황 (F-07)
+
+| 사람이 알려 준 상황 | 판단 (`api/_lib/decide.js`) |
+|---|---|
+| 공기청정기가 빨간색이에요 | 바깥 미세먼지 괜찮으면 "지금 N분 여세요"(비 오면 3분만), 바깥도 나쁘면 "창문은 닫고 공기청정기를 세게 틀어 주세요" |
+| 교실이 더러워요·냄새나요 / 답답하고 졸려요 | 교실 공기 '탁해지는 중'으로 보고 위 표를 따른다 |
+| 히터가 안 돼요 / 너무 추워요 | 열어야 하면 3분만 + "선생님께 알려 주세요" |
+
+- 버튼으로 고른 상황은 30분 동안 유지된다 (이 기기 브라우저에 저장). 다시 누르면 꺼진다
+- 자유 입력: `api/situation.js`가 Gemini에게 JSON(`situation`, `question`)으로만 답하게 한다. 모델은 `gemini-3.5-flash-lite` → `gemini-3.6-flash` → `gemini-flash-lite-latest` 순서로 시도 (한도 초과·붐빔·4초 넘음이면 다음). 9초 안에 답이 없으면 "버튼으로 골라 주세요"
+- 저장: 상황을 켤 때마다 `feedback`에 `kind='event'`, `event='situation_…'`, `note='버튼'|'AI 변환'`. **쓴 문장은 서버로 보내 분류만 하고 저장하지 않는다**
 
 ## 구조
 
@@ -37,6 +53,7 @@
    ├─ GET  /api/outside  ─▶ Open-Meteo 날씨·대기질·ECMWF AIFS (10분 캐시)
    ├─ (선택) GET {Earth-2 Colab 주소}/forecast ─▶ NVIDIA Earth-2 FourCastNet
    ├─ POST /api/decide   ─▶ ★ HAIP 모델(model.json) + 판단 규칙 + 열 시간 계산
+   ├─ POST /api/situation ─▶ Gemini (문장 → 교실 상황, F-07)
    └─ POST /api/feedback ─▶ Supabase feedback (사건 기록)
 [records.html · records.js] ── POST /api/classify ─▶ HAIP 모델로 기록 되짚기 + Supabase sessions
 ```
@@ -46,9 +63,10 @@
 | 요청 | 보내는 것 | 받는 것 |
 |---|---|---|
 | `GET /api/outside` | – | `{ now{temp,precip,rh}, next[], air{pm25,pm10}, ai{name,points[]}, sources, errors }` · 실패 `502` |
-| `POST /api/decide` | `{ rows?[{time,temp,humid}] (최근 2시간), people?, lastVentAt?, now, outside?, earth2? }` | `{ decision{action,minutes,title,reasons[]}, indoor, outside, vent }` · 잘못된 기록 `400` |
+| `POST /api/decide` | `{ rows?[{time,temp,humid}] (최근 2시간), people?, lastVentAt?, now, outside?, earth2?, situations?[] }` | `{ decision{action,minutes,title,reasons[]}, indoor, outside, vent, situations }` · 잘못된 기록·모르는 상황 `400` |
+| `POST /api/situation` | `{ text (200자까지), question? (AI가 되물은 질문) }` | `200 { situation \| null, question \| null, model }` · 빈 문장 `400` · 키 없음·실패·한도 초과 `503` "버튼으로 골라 주세요" |
 | `POST /api/classify` | `{ fileName, rows[] }` (최대 5000줄) | 상태·안내·하루 리포트 · `400` · `405` |
-| `POST /api/feedback` | 구간 피드백 / 전체 의견 / `{kind:"event", event, at, plannedMin, actualMin, state}` | `201` · `400` · 저장 설정 없음 `503` |
+| `POST /api/feedback` | 구간 피드백 / 전체 의견 / `{kind:"event", event, at, plannedMin, actualMin, state, source?: "button"\|"ai"}` (event: `window_open`·`window_close`·`heater_on`·`situation_…` 5개) | `201` · `400` · 저장 설정 없음 `503` |
 
 ## micro:bit 프로그램 (MakeCode → JavaScript)
 
@@ -70,32 +88,37 @@ basic.forever(function () {
 OUTSIDE_FIXTURE=tests/fixtures/outside.json node dev-server.mjs   # 가짜 날씨로 로컬 실행 (인터넷 없이)
 node dev-server.mjs                     # 진짜 날씨로 로컬 실행 → http://localhost:3000
 node tests/verify_port.mjs              # T-01·T-02 model.json == Python 587/587, 11/20 균형 정확도 0.978
-node tests/decide_cases.mjs             # T-07~T-12 판단 (센서·미세먼지·비·닫기·1분 간격·사람 수·Earth-2)
-node tests/api_smoke.mjs [주소]          # T-03~T-06, T-13 서버 함수
-python tools/fit_cooling.py             # 열 시간 계수 k 맞추기 (인터넷 필요) → api/_lib/cooling.json
+node tests/decide_cases.mjs             # T-07~T-12, T-14 판단 18개 (센서·미세먼지·비·닫기·1분 간격·사람 수·Earth-2·교실 상황)
+node tests/api_smoke.mjs [주소]          # T-03~T-06, T-13, T-15 서버 함수 15개
+node tools/fit_cooling.mjs              # 열 시간 계수 k 맞추기 (인터넷 필요) → api/_lib/cooling.json
+python tools/fit_cooling.py             # 같은 계산의 Python 원본 (학교 PC에서는 pandas가 앱 제어 정책에 막혀 위 Node 판을 씀)
 python tools/export_model.py --joblib state_classifier.joblib   # HAIP 원본으로 model.json 교체
 ```
 
 ## 배포
 
-1. Supabase: 처음이면 `supabase/schema.sql`, v1을 이미 만들었으면 `supabase/migrate_v2.sql`을 SQL Editor에서 Run
-2. Vercel 환경 변수: `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (선택: `SCHOOL_LAT`, `SCHOOL_LON` — 기본값 36.5765, 128.2440)
-3. `python tools/fit_cooling.py`로 k를 맞춘 뒤 커밋·배포 → 배포 주소로 `node tests/api_smoke.mjs <주소>`
+1. Supabase: Vercel Marketplace로 만들었다 (`vercel integration add supabase`) → `SUPABASE_URL`·`SUPABASE_SECRET_KEY`가 Vercel 환경 변수에 자동으로 들어감. 테이블은 `supabase/schema.sql`(처음) 또는 `supabase/migrate_v2.sql`(v1 테이블이 있을 때)
+2. Vercel 환경 변수: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY` (선택: `GEMINI_MODEL`, `SCHOOL_LAT`, `SCHOOL_LON` — 기본값 36.5765, 128.2440)
+3. `vercel deploy --prod` → 배포 주소로 `node tests/api_smoke.mjs https://hwangi-alimi.vercel.app`
 
-secret 키는 코드·GitHub·포스터 어디에도 넣지 않는다.
+지금은 GitHub 자동 배포 연결이 안 되어 있어(`vercel git connect` 실패) push해도 사이트가 바뀌지 않는다. 배포는 `vercel deploy --prod`로 한다.
+
+secret 키·Gemini 키는 코드·GitHub·포스터 어디에도 넣지 않는다.
 
 ## 한계
 
 - HAIP 상태 정답은 K-means로 만든 라벨이고 49시간·교실 1곳 기록이다. "탁해지는 중"은 CO₂를 잰 것이 아니라 온도·절대습도 상승으로 어림한 것
-- 열 시간 k는 환기 3번으로 맞춘 어림값 (12:20 구간은 히터가 꺼진 영향이 섞였을 수 있음)
+- 열 시간 k = 0.00501 (1분에 교실−바깥 차이의 0.50%)은 환기 3번으로 맞춘 어림값이다. 구간별 실제 하강 −0.71/−1.41/−0.59℃를 식은 −1.18/−0.81/−0.46℃로 계산해 오차가 크다 (12:20 구간은 히터가 꺼진 영향이 섞였을 수 있음). k가 작아서 대부분 최대 10분이 나온다
 - 사람 수 규칙(20·40·60분), 판단 기준(10분·15분·18℃)은 사람이 정한 값
-- 미세먼지는 CAMS 예보 모델 값이라 측정소 실측과 다를 수 있음. AIFS 모델 이름은 `ecmwf_aifs025_single` → `ecmwf_aifs025` 순서로 시도 (Open-Meteo 문서에서 확인 필요)
+- 미세먼지는 CAMS 예보 모델 값이라 측정소 실측과 다를 수 있음. AIFS는 6시간 간격 예보를 Open-Meteo가 1시간 간격으로 이어 채운 값
 - Earth-2는 Colab 서버가 켜져 있을 때만 쓰인다
+- F-07 AI 변환은 Gemini 무료 키라 1분에 보낼 수 있는 횟수가 적다. 여러 명이 연달아 쓰면 "버튼으로 골라 주세요"가 뜬다 (버튼은 항상 동작)
 
 ## 출처
 
 - 8분대 HAIP 교실 상태 분류 모델, 8분대 DS 측정 기록
-- Open-Meteo 날씨·대기질 API (CC BY 4.0), CAMS 대기질 예보, ECMWF AIFS
+- Open-Meteo 날씨·대기질·과거 기록 API (CC BY 4.0), CAMS 대기질 예보, ECMWF AIFS
+- Google Gemini API (F-07 문장 → 교실 상황)
 - NVIDIA Earth-2 FourCastNet (Earth2Studio, Apache 2.0) — Colab 예보 서버
 - 학교보건법 시행규칙 (실내온도 18~28℃), 환경부 미세먼지 예보 등급
 - 다른 분대 서비스 '창문 타이밍'의 흐름(사람 수 선택, 열기→닫기)을 참고함 (선생님 허락)

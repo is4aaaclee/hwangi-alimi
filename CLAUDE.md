@@ -31,24 +31,29 @@ v2 첫 화면: **지금 창문 열까?** — 교실 안(micro:bit 1분 측정 + 
 | F-04 | 창문 열었어요 → 이제 닫으세요 | `main.js` tick, `api/_lib/cooling.js`(N분) |
 | F-05 [AI] | 기록 보기 (v1 화면) | `records.html`, `records.js` → `api/classify.js` |
 | F-06 | 사건 기록 | `main.js` logEvent → `api/feedback.js` (kind 'event') |
+| F-07 [AI] | 교실 상황 알려 주기 (버튼 5개 30분 유지 + 자유 입력 → Gemini) | `main.js` setSituation → `api/decide.js` situations → `api/_lib/decide.js` SITUATIONS / `api/situation.js` |
 
 - 저장: `supabase/schema.sql`(새 프로젝트) / `supabase/migrate_v2.sql`(v1 테이블이 이미 있으면)
-- 환경 변수: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, (선택) `SCHOOL_LAT`, `SCHOOL_LON`
+- 환경 변수: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, (선택) `GEMINI_MODEL`, `SCHOOL_LAT`, `SCHOOL_LON`
+- 상황 이름 5개(`purifier_red` 등)는 `decide.js` SITUATIONS = `feedback.js` EVENTS(`situation_…`) = `schema.sql`·`migrate_v2.sql` event check = `main.js` SIT_KO·`index.html` data-sit 가 같아야 한다
+- F-07 자유 입력 문장은 저장하지 않는다 (개인정보). 저장하는 것은 상황 이름과 `note`('버튼'/'AI 변환')뿐
+- **배포:** https://hwangi-alimi.vercel.app · 태그 `v2.0` (2026-11-30) · GitHub 자동 배포 연결 안 됨 → `vercel deploy --prod`로 배포
+- **시험 결과 (2026-11-30):** verify_port 587/587·0.978 / decide_cases 18개 / api_smoke 15개 통과 (배포 주소에서 피드백 저장 201)
 - 판단 규칙·근거·API: `README.md`
 
 ## 명령어
 ```bash
 OUTSIDE_FIXTURE=tests/fixtures/outside.json node dev-server.mjs   # 가짜 날씨로 로컬 실행
 node tests/verify_port.mjs      # 587/587 + 0.978 (시각 기준 특징으로도 그대로)
-node tests/decide_cases.mjs     # 판단 시험 9개
-node tests/api_smoke.mjs [주소]
-python tools/fit_cooling.py     # ★ 아직 안 함: 열 시간 계수 k (인터넷 필요)
+node tests/decide_cases.mjs     # 판단 시험 18개 (T-07~T-12, T-14 교실 상황)
+node tests/api_smoke.mjs [주소]  # 서버 시험 15개 (T-03~T-06, T-13, T-15)
+node tools/fit_cooling.mjs      # 열 시간 계수 k (인터넷 필요). 학교 PC는 pandas가 막혀 Python 판 대신 이것
 ```
 
 ## 다음 할 일 (12/5까지)
-1. `python tools/fit_cooling.py` 실행 → cooling.json의 k 확인 (지금은 null이라 바깥 기온 규칙으로 N분을 정함)
-2. Open-Meteo 문서(URL 생성기)에서 AIFS `models` 값 확인 → `api/_lib/outside.js` AIFS_MODELS
-3. Supabase migrate_v2.sql 실행 → 배포 → `node tests/api_smoke.mjs <주소>` → 태그 v2.0 (보고서의 v1.0)
+1. ~~열 시간 k~~ → 0.00501 (2026-11-30, `node tools/fit_cooling.mjs`)
+2. ~~AIFS models 값~~ → `ecmwf_aifs025_single` (2026-11-30 확인)
+3. ~~Supabase·배포·태그 v2.0~~ (2026-11-30). 배포 시험 때 넣은 시험용 feedback 2줄·sessions 1줄이 있다 — 사용자 테스트 전에 지울지 결정
 4. DS에게 받은 센서 블록으로 micro:bit 프로그램 완성(README) → 교실에서 크롬으로 연결 확인
 5. 사용자 5명 이상 테스트 (교실에서 켜 두거나 '시연 입력') → 피드백 반영 v1.1
 6. 결과보고서 → 포스터. 바뀐 점: `_handover/HISTORY.md` 6번
