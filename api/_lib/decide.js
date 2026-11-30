@@ -1,140 +1,102 @@
-// 지금 창문을 열까? — 교실 안 판단 × 바깥 판단을 합친다 (네트워크 없이 시험할 수 있게 순수 함수로)
+// 지금 창문 열까 말까? — 교실 안(사람 수·교실 상태·센서) × 바깥(미세먼지·비)을 합쳐 추천 한 문장을 낸다
+// 네트워크 없이 시험할 수 있게 순수 함수로 둔다 (tests/decide_cases.mjs)
 import { analyze, validateRows } from './analyze.js';
-import { isStale, RULES, STATE_INFO } from './rules.js';
+import { isStale, STATE_INFO } from './rules.js';
 import { LOOKBACK_MIN } from './features.js';
 
 // 미세먼지 '나쁨' 기준 (환경부 예보 등급): PM2.5 36 이상, PM10 81 이상
 export const DUST = { PM25_BAD: 36, PM10_BAD: 81 };
-// 센서가 없을 때: 사람 수별로 '마지막 환기 뒤 몇 분이면 탁해졌다고 볼까' (사람이 정한 어림 규칙)
-export const PEOPLE_STALE_MIN = { many: 20, some: 40, few: 60 };
-const PEOPLE_KO = { many: '많음', some: '보통', few: '적음' };
+const PEOPLE_KO = { few: '적음', some: '보통', many: '많음' };
 
-// F-07 교실 상황 — 센서가 못 재는 것을 사람이 알려 준다 (버튼 또는 AI가 문장을 바꾼 결과)
-// 이름은 api/feedback.js, api/situation.js, main.js, supabase 사건 이름(situation_…)과 똑같이 맞춘다
-export const SITUATIONS = {
+// ② 지금 교실은 어때요? — 이름은 main.js·index.html(data-feel)과 같아야 한다 ('괜찮아요'는 아무것도 안 고른 것과 같다)
+export const FEELINGS = {
+  stuffy: '답답하고 졸려요',
+  smell: '냄새나요',
   purifier_red: '공기청정기가 빨간색이에요',
+  cold: '추워요',
   heater_broken: '히터가 안 돼요',
-  dirty_smell: '교실이 더러워요·냄새나요',
-  stuffy_sleepy: '답답하고 졸려요',
-  too_cold: '너무 추워요',
 };
+const AIR_BAD = ['stuffy', 'smell', 'purifier_red']; // 하나라도 있으면 '열어야 함'
+const COLD = ['cold', 'heater_broken']; //             있으면 열더라도 짧게
 
-const toMin = (t) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(t || '');
-  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000 : null;
-};
+// ── 교실 안: 센서가 있으면 HAIP 모델 판정도 함께 본다 ──
+export function judgeIndoor({ rows, people, feelings = [] }) {
+  const reasons = [];
+  const why = []; // 열어야 하는 이유들
+  if (people) {
+    reasons.push(`사람 ${PEOPLE_KO[people]}`);
+    if (people === 'many') why.push('사람 많음');
+  }
+  const felt = feelings.filter((f) => f in FEELINGS);
+  felt.forEach((f) => reasons.push(FEELINGS[f]));
+  felt.filter((f) => AIR_BAD.includes(f)).forEach((f) => why.push(FEELINGS[f]));
 
-// ── 교실 안 ──
-export function judgeIndoor({ rows, people, lastVentAt, now }) {
+  let sensor = null;
   if (Array.isArray(rows) && rows.length) {
     const problem = validateRows(rows);
     if (problem) return { error: problem };
-    const out = analyze(rows); // ← HAIP 모델 (model.json 랜덤포레스트)
+    const out = analyze(rows); // ← 8분대 HAIP 모델 (model.json 랜덤포레스트)
     const last = out.results[out.results.length - 1];
-    const span = toMin(last.time) - toMin(out.results[0].time);
-    const base = { source: 'sensor', temp: last.temp, humid: last.humid, absHumid: last.absHumid, time: last.time };
+    sensor = { temp: last.temp, humid: last.humid, absHumid: last.absHumid, state: last.state, runMin: last.runMin };
     if (last.state) {
-      const stale = isStale(last.state, last.runMin);
-      const forgotten = last.state === 'falling' && last.runMin >= RULES.CLOSE_AFTER_MIN; // 창문을 잊고 열어 둔 것 같음
-      return {
-        ...base, state: last.state, stateKo: STATE_INFO[last.state].ko, runMin: last.runMin, confidence: last.confidence, stale, forgotten,
-        text: stale
-          ? `온도와 절대습도가 ${last.runMin}분째 함께 오르고 있어요. 공기가 탁해지고 있을 수 있어요.`
-          : forgotten ? `${last.runMin}분째 교실이 식고 있어요. 창문이 열려 있다면 충분히 환기됐어요.`
-          : `${STATE_INFO[last.state].ko}: ${STATE_INFO[last.state].desc}.`,
-      };
+      sensor.stateKo = STATE_INFO[last.state].ko;
+      sensor.stale = isStale(last.state, last.runMin); // '데워지는 중'이 오래 이어짐 = 공기가 탁해지는 중
+      reasons.push(`센서: ${sensor.stateKo} ${last.runMin}분째`);
+      if (sensor.stale) why.push('센서: 탁해지는 중');
+    } else {
+      // 센서 판정에는 25분 치가 필요하다
+      const span = (Date.parse(last.time.replace(' ', 'T')) - Date.parse(out.results[0].time.replace(' ', 'T'))) / 60000;
+      sensor.waitLeft = Math.max(1, Math.ceil(LOOKBACK_MIN - span));
+      reasons.push(`센서 판정까지 ${sensor.waitLeft}분`);
     }
-    // 아직 25분 치가 없으면 사람 수로 대신한다
-    const waitLeft = Math.max(1, Math.ceil(LOOKBACK_MIN - span));
-    const fallback = people ? judgeByPeople(people, lastVentAt, now) : null;
-    return { ...base, ...(fallback || {}), source: fallback ? 'people' : 'sensor', ready: false, waitLeft, state: null,
-      text: `${fallback ? fallback.text + ' ' : ''}(센서 판정까지 ${waitLeft}분 남음)` };
   }
-  if (people) return judgeByPeople(people, lastVentAt, now);
-  return { source: 'none', stale: null, text: '교실 정보가 없어요. 센서를 연결하거나 사람 수를 골라 주세요.' };
-}
-
-function judgeByPeople(people, lastVentAt, now) {
-  if (!(people in PEOPLE_STALE_MIN)) return { source: 'none', stale: null, text: '사람 수 값이 맞지 않아요.' };
-  const since = lastVentAt && now ? toMin(now) - toMin(lastVentAt) : null;
-  const limit = PEOPLE_STALE_MIN[people];
-  const stale = since === null ? people !== 'few' : since >= limit;
   return {
-    source: 'people', people, sinceVentMin: since, stale,
-    text: since === null
-      ? `사람 ${PEOPLE_KO[people]} · 오늘 환기 기록이 없어요.${stale ? ' 공기가 탁해졌을 수 있어요.' : ''}`
-      : `사람 ${PEOPLE_KO[people]} · 마지막 환기 ${since}분 전${stale ? ` (${limit}분 넘음) — 공기가 탁해졌을 수 있어요.` : '.'}`,
+    known: Boolean(people || felt.length || sensor?.state), // 교실 정보가 하나라도 있나
+    needOpen: why.length > 0,
+    cold: felt.some((f) => COLD.includes(f)),
+    text: reasons.join(' · '),
+    why,
+    sensor,
   };
 }
 
-// ── 바깥 ──
-export function judgeOutside(outside, earth2) {
-  if (!outside?.now) return { ok: null, text: '바깥 날씨를 아직 못 받았어요.' };
+// ── 바깥: 미세먼지·비·AI 예보 ──
+export function judgeOutside(outside) {
+  if (!outside?.now) return { known: false, text: '바깥 날씨를 아직 못 받았어요' };
   const { temp, precip } = outside.now;
   const pm25 = outside.air?.pm25, pm10 = outside.air?.pm10;
   const dust = (pm25 ?? 0) >= DUST.PM25_BAD || (pm10 ?? 0) >= DUST.PM10_BAD;
   const rainNow = (precip ?? 0) >= 0.1;
-
-  // AI 예보: Earth-2(Colab 서버가 켜져 있을 때) → 없으면 ECMWF AIFS → 없으면 일반 예보
-  let ai = null, rainSoon = null;
-  if (earth2?.points?.length) {
-    ai = { name: 'NVIDIA Earth-2 FourCastNet', source: 'earth2' };
-    const p = earth2.points.slice(1, 3).find((x) => (x.tp6h ?? 0) >= 0.5); // 앞으로 6~12시간
-    if (p) rainSoon = { time: p.time.slice(11, 16), mm: p.tp6h, by: ai.name, window: '6시간' };
-  } else if (outside.ai?.points?.length) {
-    ai = { name: outside.ai.name, source: 'aifs' };
-    const p = outside.ai.points.slice(1, 4).find((x) => (x.precip ?? 0) >= 0.2); // 앞으로 3시간
-    if (p) rainSoon = { time: p.time.slice(11, 16), mm: p.precip, by: ai.name, window: '1시간' };
-  } else {
-    const p = (outside.next || []).slice(1, 4).find((x) => (x.precip ?? 0) >= 0.2);
-    if (p) rainSoon = { time: p.time.slice(11, 16), mm: p.precip, by: '일반 예보', window: '1시간' };
-  }
-  const bits = [`바깥 ${temp}℃`];
+  const bits = [`${temp}℃`];
   if (rainNow) bits.push('비 오는 중');
-  if (pm25 != null) bits.push(`초미세먼지 ${Math.round(pm25)}㎍/㎥${dust ? ' (나쁨)' : ''}`);
-  return { ok: !dust && !rainNow, temp, rainNow, dust, pm25, pm10, rainSoon, ai, text: bits.join(' · ') };
+  // 등급 이름은 바깥 카드(main.js)와 같게: 좋음 0~15 · 보통 16~35 · 나쁨 36~75 · 매우 나쁨 76~
+  if (pm25 != null) bits.push(`초미세먼지 ${Math.round(pm25)}㎍/㎥ ${pm25 >= 76 ? '매우 나쁨' : pm25 >= 36 ? '나쁨' : pm25 >= 16 ? '보통' : '좋음'}`);
+  // AI 예보(ECMWF AIFS): 앞으로 3시간 안에 비 소식이 있나
+  let ai = null;
+  if (outside.ai?.points?.length) {
+    const p = outside.ai.points.slice(1, 4).find((x) => (x.precip ?? 0) >= 0.2);
+    ai = p ? `${outside.ai.name}: ${p.time.slice(11, 16)}쯤 비 소식 (${p.precip}mm/1시간)` : `${outside.ai.name}: 앞으로 3시간 비 소식 없어요`;
+  }
+  return { known: true, temp, dust, rainNow, pm25, pm10, text: bits.join(' · '), ai };
 }
 
-// ── 합치기 ──
+// ── 합치기: 추천 한 문장 + 이유 2~3줄 ──
 export function decide(input) {
   const indoor = judgeIndoor(input);
   if (indoor.error) return { error: indoor.error };
-  const outside = judgeOutside(input.outside, input.earth2);
-  const reasons = [{ who: '교실 안', text: indoor.text }, { who: '바깥', text: outside.text }];
-  if (outside.rainSoon) reasons.push({ who: 'AI 예보', text: `${outside.rainSoon.by}: ${outside.rainSoon.time}쯤 비 소식(${outside.rainSoon.mm}mm/${outside.rainSoon.window}) — 그 전에 환기해 두세요.` });
-  else if (outside.ai) reasons.push({ who: 'AI 예보', text: `${outside.ai.name}: 앞으로 비 소식 없어요.` });
-
-  // F-07 사람이 알려 준 상황 (모르는 이름은 버린다 — api/decide.js에서 먼저 400으로 막음)
-  const sits = (Array.isArray(input.situations) ? input.situations : []).filter((s) => s in SITUATIONS);
-  const has = (s) => sits.includes(s);
-  const purifier = has('purifier_red'); //                       공기청정기 빨강 = 교실 공기가 나쁘다는 신호
-  const stuffy = has('dirty_smell') || has('stuffy_sleepy'); //  더러움·냄새, 답답·졸림 = 탁해지는 중으로 본다
-  const cold = has('heater_broken') || has('too_cold'); //       히터 안 됨·너무 추움 = 짧게만 연다
-  if (sits.length) reasons.splice(1, 0, { who: '사람이 알려 줌', text: sits.map((s) => SITUATIONS[s]).join(' · ') });
-  // 센서·사람 수 판단이 '괜찮다'여도, 사람이 탁하다고 알려 주면 탁한 것으로 본다
-  const stale = indoor.stale === true || purifier || stuffy;
+  const outside = judgeOutside(input.outside);
+  const reasons = [
+    { who: '교실 안', text: indoor.text || '사람 수를 골라 주세요' },
+    { who: '바깥', text: outside.text },
+  ];
+  if (outside.ai) reasons.push({ who: 'AI 예보', text: outside.ai });
 
   let d;
-  // '몇 분 열지'는 말하지 않는다 — 열지·말지·닫을지만 알려 준다
-  if (indoor.forgotten && !purifier && !stuffy) d = { action: 'close', title: '이제 닫으세요' };
-  else if (stale) {
-    if (outside.dust) {
-      d = purifier
-        ? { action: 'closed', title: '창문은 닫고 공기청정기를 세게 틀어 주세요', extra: '공기청정기가 빨간색인데 바깥 미세먼지도 나빠요. 창문을 열면 더 나빠져요.' }
-        : { action: 'closed', title: '창문은 닫아 두세요', extra: '바깥 미세먼지가 나빠요. 공기청정기를 켜 주세요.' };
-    } else if (outside.rainNow) d = { action: 'short', title: '비가 와서 잠깐만 여세요', extra: '비가 들이치지 않게 짧게만 열어요.' };
-    else {
-      d = { action: 'open', title: '지금 창문을 여세요' };
-      if (purifier) d.extra = '공기청정기가 빨간색이에요. 바깥 미세먼지는 괜찮으니 창문으로 환기해요.';
-    }
-  } else if (indoor.stale === false) {
-    d = { action: 'keep', title: '지금은 그대로 두세요' };
-    if (outside.rainSoon && !outside.dust) d.extra = '비가 오기 전에 한 번 환기해 두면 좋아요.';
-  } else d = { action: 'wait', title: '교실 정보를 알려 주세요' };
-
-  // 히터 안 됨·너무 추움: 열어야 하면 잠깐만, 그리고 선생님께 알리도록 한다
-  if (cold && d.action === 'open') d = { ...d, action: 'short', title: '잠깐만 여세요', extra: '교실이 추워서 짧게만 열어요.' };
-  if (d.extra) reasons.push({ who: '그래서', text: d.extra });
-  if (cold) reasons.push({ who: '알려 주세요', text: has('heater_broken') ? '히터가 안 된다고 선생님께 알려 주세요.' : '교실이 너무 춥다고 선생님께 알려 주세요.' });
-  return { decision: { ...d, reasons }, indoor, outside, situations: sits };
+  if (!indoor.known) d = { action: 'wait', title: '사람 수를 골라 주세요' };
+  else if (!indoor.needOpen) d = { action: 'keep', title: '그대로 두세요' }; //       열 이유가 없음
+  else if (outside.dust) d = { action: 'closed', title: '닫아 두세요', sub: '공기청정기를 켜세요' }; // 바깥 공기가 더 나쁨
+  else if (outside.rainNow) d = { action: 'short', title: '짧게 3분만', sub: '비가 와서 짧게만 열어요' };
+  else if (indoor.cold) d = { action: 'short', title: '짧게 3분만', sub: '교실이 추우니 짧게만 열어요' };
+  else d = { action: 'open', title: '지금 여세요', sub: `${indoor.why.join(' · ')} — 환기가 필요해요` };
+  return { decision: { ...d, reasons }, indoor, outside };
 }

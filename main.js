@@ -1,27 +1,17 @@
-// 환기 알리미 첫 화면 — 지금 창문 열까?
-// 흐름: ① 사람 수 → ② 교실 상황(있으면) → [지금 열까?] → 바로 아래에 답 (그 뒤로는 고른 값이 바뀌면 답도 바뀜)
-// F-01 [AI] 판단(교실 안 × 바깥) · F-02 [AI] 교실 안(사람 수 / 선택: micro:bit + HAIP 모델) · F-03 [AI] 바깥(날씨·미세먼지·AI 예보)
-// F-04 창문 상태(열었어요·닫았어요) · F-06 사건 기록(창문·히터) · F-07 [AI] 교실 상황 알려 주기
+// 환기 알리미 — 지금 창문 열까 말까 추천
+// F-01 [AI] 추천(칠판) · F-02 [AI] 교실 안(① 사람 수, ② 교실 상태, 선택: micro:bit + HAIP 모델) · F-03 [AI] 바깥(날씨·미세먼지·AI 예보)
+// 답을 바꾸면 바로 /api/decide를 다시 불러 추천을 바꾼다. 아무것도 저장하지 않는다 (화면 모드만 theme.js가 저장)
 const $ = (id) => document.getElementById(id);
-const KEY = { readings: 'hwangi.readings', people: 'hwangi.people', lastVent: 'hwangi.lastVent', window: 'hwangi.window', events: 'hwangi.events', earth2: 'hwangi.earth2', situations: 'hwangi.situations' };
 const FILL = { stable: 'var(--st-stable)', 'gentle rise': 'var(--st-gentle)', 'sharp rise': 'var(--st-sharp)', falling: 'var(--st-falling)' };
-const KEEP_MIN = 120; // 판단에 보내는 기록: 최근 2시간
+const KEEP_MIN = 120; // 판단에 보내는 센서 기록: 최근 2시간
 
-// ───────── 저장 (이 기기 브라우저에만) ─────────
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장이 막힌 브라우저 — 이번 화면에서만 쓴다 */ } };
+let people = null; //          ① 'few' | 'some' | 'many'
+const feelings = new Set(); // ② 고른 교실 상태 (괜찮아요 = 비어 있음)
+let readings = []; //          센서 기록 [{time: 'YYYY-MM-DD HH:MM:SS', temp, humid}] — 이 화면에서만 (새로고침하면 사라짐)
+let outside = null; //         /api/outside 응답
+let demo = null; //            시연 입력 중이면 { i, timer }
 
-let readings = load(KEY.readings, []); // [{time: 'YYYY-MM-DD HH:MM:SS', temp, humid}]
-let people = load(KEY.people, null);
-let lastVent = load(KEY.lastVent, null); // 마지막으로 '창문 닫았어요'를 누른 시각
-let windowOpen = load(KEY.window, false); // 지금 창문이 열려 있나 (몇 분 열지는 세지 않는다)
-let asked = false; //                       '지금 열까?'를 한 번 눌렀나 — 누르기 전에는 답을 숨긴다
-let outside = null, earth2 = null, last = null;
-let demo = null; // 시연 입력 중이면 { rows, i, timer }
-// F-07 켜 둔 교실 상황: { 상황 이름: true } — 사람이 다시 눌러 끌 때까지 켜져 있다 (프로그램이 알아서 끄지 않는다, 새로고침해도 남음)
-let situations = load(KEY.situations, {});
-
-// ───────── 시각 ─────────
+// ───────── 작은 도구 ─────────
 const pad = (n) => String(n).padStart(2, '0');
 // 화면이 쓰는 '지금' (한국 시각 글자). 시연 중에는 시연 기록의 시각을 '지금'으로 쓴다
 function nowText(withSec = false) {
@@ -31,15 +21,81 @@ function nowText(withSec = false) {
   return withSec ? `${s}:${pad(d.getSeconds())}` : s;
 }
 const toMs = (t) => Date.parse(t.replace(' ', 'T'));
-
 function say(text, isError = false) {
   $('message').textContent = text;
   $('message').classList.toggle('error', isError);
 }
 
-// ───────── F-02 micro:bit 연결 (Web Serial, 크롬·엣지) ─────────
+// ───────── F-01 추천 받기 ─────────
+let pending = false, again = false;
+async function refresh() {
+  if (pending) { again = true; return; } // 요청 중에 또 바뀌면 끝난 뒤 한 번 더
+  pending = true;
+  const cut = toMs(nowText()) - KEEP_MIN * 60000;
+  const rows = readings.filter((r) => toMs(r.time) >= cut).map((r) => ({ time: r.time.slice(0, 16), temp: r.temp, humid: r.humid }));
+  try {
+    const res = await fetch('/api/decide', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ people, feelings: [...feelings], rows: rows.length ? rows : undefined, outside }),
+    });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error);
+    renderBoard(j.decision);
+    renderSensor(j.indoor.sensor);
+  } catch (e) {
+    say(`추천을 받지 못했어요: ${e.message}`, true);
+  } finally {
+    pending = false;
+    if (again) { again = false; refresh(); }
+  }
+}
+
+// 칠판: 추천 문장 + 이유 2~3줄 ([교실 안] [바깥] [AI 예보])
+function renderBoard(d) {
+  $('bTime').textContent = nowText().slice(5).replace('-', '/');
+  $('bSub').textContent = demo ? '시연 중' : (d.sub || '');
+  const a = $('bAction');
+  if (a.textContent !== d.title) {
+    a.textContent = d.title;
+    a.classList.remove('changed'); void a.offsetWidth; a.classList.add('changed'); // 바뀔 때만 분필로 쓰는 효과
+  }
+  $('board').dataset.action = d.action;
+  $('bReasons').replaceChildren(...d.reasons.map((r) => {
+    const li = document.createElement('li');
+    const who = document.createElement('b'); who.textContent = r.who;
+    li.append(who, document.createTextNode(r.text));
+    return li;
+  }));
+}
+
+// ───────── F-02 교실 안: ① 사람 수, ② 교실 상태 ─────────
+document.querySelectorAll('input[name="people"]').forEach((r) => {
+  r.addEventListener('change', () => { people = r.value; refresh(); });
+});
+
+document.querySelectorAll('[data-feel]').forEach((b) => {
+  b.addEventListener('click', () => {
+    const f = b.dataset.feel;
+    if (f === 'ok') feelings.clear(); //           괜찮아요 = 나머지를 모두 끈다
+    else if (feelings.has(f)) feelings.delete(f); // 다시 누르면 끈다
+    else feelings.add(f);
+    renderFeelings();
+    refresh();
+  });
+});
+// '괜찮아요'는 다른 것을 하나도 안 골랐을 때만 켜진 것으로 보인다 (처음에는 아무것도 안 켜짐)
+let feltOnce = false;
+function renderFeelings() {
+  feltOnce = true;
+  document.querySelectorAll('[data-feel]').forEach((b) => {
+    const on = b.dataset.feel === 'ok' ? feelings.size === 0 && feltOnce : feelings.has(b.dataset.feel);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
+
+// ───────── F-02 (선택) 센서: micro:bit 연결 (Web Serial, 크롬·엣지) ─────────
 // 연결 상태를 두 곳에 쓴다: 메뉴 안의 자세한 글(full)과, 접는 메뉴 제목 옆의 짧은 글(short)
-// — 메뉴를 접어 둬도 센서가 연결됐는지 보이게
 function setSensorStatus(full, short) {
   $('sensorStatus').textContent = full;
   $('sensorBadge').textContent = `· ${short}`;
@@ -47,9 +103,8 @@ function setSensorStatus(full, short) {
 function addReading(temp, humid, time = nowText(true)) {
   if (!Number.isFinite(temp) || !Number.isFinite(humid)) return;
   readings.push({ time, temp, humid });
-  const cut = toMs(time) - 10 * 60 * 60000; // 10시간보다 오래된 건 지운다
+  const cut = toMs(time) - KEEP_MIN * 60000; // 2시간보다 오래된 건 버린다
   readings = readings.filter((r) => toMs(r.time) >= cut);
-  save(KEY.readings, readings);
   refresh();
 }
 
@@ -59,7 +114,7 @@ $('connectBtn').addEventListener('click', async () => {
     const port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200 });
     stopDemo();
-    setSensorStatus('연결됨 · 1분마다 값을 받아요', '연결됨'); // 연결 성공
+    setSensorStatus('연결됨 · 1분마다 값을 받아요', '연결됨');
     const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
     while (true) {
@@ -76,16 +131,16 @@ $('connectBtn').addEventListener('click', async () => {
   } catch (e) {
     say(`micro:bit 연결이 끊겼어요: ${e.message}. ‘micro:bit 연결’을 다시 눌러 주세요.`, true);
   }
-  setSensorStatus('연결 안 됨', '연결 안 됨'); // 연결이 끊김
+  setSensorStatus('연결 안 됨', '연결 안 됨');
 });
 
-// 시연 입력: DS 기록(11/19 아침)을 2초에 5분씩 흘려보낸다 — 센서 없이도 실시간처럼 확인
+// 시연 입력: DS 기록(11/19 아침)을 2초에 5분씩 흘려보낸다 — 센서 없이 확인할 때
 $('demoBtn').addEventListener('click', async () => {
   if (demo) return stopDemo();
   const text = await (await fetch('data/ds_squad08_sungheun_dataset.csv')).text();
   const lines = text.replace(/^﻿/, '').trim().split(/\r?\n/);
   const head = lines[0].split(',');
-  const start = Date.UTC(2026, 10, 18, 16, 0, 0);
+  const start = Date.UTC(2026, 10, 18, 16, 0, 0); // DS 측정 시작 2026-11-18 16:00 (한국 시각 그대로)
   const rows = lines.slice(1).map((l) => {
     const c = l.split(',');
     const t = new Date(start + Math.round(+c[head.indexOf('Time (seconds)')]) * 1000).toISOString().slice(0, 19).replace('T', ' ');
@@ -98,26 +153,41 @@ $('demoBtn').addEventListener('click', async () => {
     const r = rest[demo.i++];
     addReading(r.temp, r.humid, r.time);
   }, 2000) };
-  lastVent = null;
   $('demoBtn').textContent = '시연 멈추기';
-  setSensorStatus('시연 중 · DS 기록 11/19 아침을 2초에 5분씩', '시연 중'); // 시연 시작
+  setSensorStatus('시연 중 · DS 기록 11/19 아침을 2초에 5분씩', '시연 중');
   refresh();
 });
 function stopDemo() {
   if (!demo) return;
   clearInterval(demo.timer);
   demo = null;
-  readings = load(KEY.readings, []); // 시연 전 기록으로 되돌린다
+  readings = []; // 시연 기록은 버린다
   $('demoBtn').textContent = '시연 입력';
-  setSensorStatus('연결 안 됨', '연결 안 됨'); // 시연 멈춤
+  setSensorStatus('연결 안 됨', '연결 안 됨');
   refresh();
 }
 
-// 사람 수 (센서가 없거나 준비 중일 때)
-document.querySelectorAll('input[name="people"]').forEach((r) => {
-  r.checked = r.value === people;
-  r.addEventListener('change', () => { people = r.value; save(KEY.people, people); say(''); refresh(); }); // 바꾸면 답도 바로 바뀐다
-});
+// 센서 값·HAIP 상태·판정 준비 막대
+function renderSensor(s) {
+  const chip = $('stateChip');
+  chip.hidden = !s?.state;
+  if (s?.state) {
+    chip.querySelector('.key').style.background = FILL[s.state];
+    chip.querySelector('span').textContent = `${s.stateKo} · ${s.runMin}분째`;
+  }
+  $('readings').hidden = !s;
+  if (s) {
+    $('rTemp').textContent = `${s.temp.toFixed(1)}℃`;
+    $('rHumid').textContent = `${Math.round(s.humid)}%`;
+    $('rAbs').textContent = s.absHumid != null ? `${s.absHumid.toFixed(1)}g/m³` : '–';
+  }
+  const ready = $('ready');
+  ready.hidden = !(s && !s.state);
+  if (!ready.hidden) {
+    $('readyFill').style.width = `${Math.max(4, ((25 - s.waitLeft) / 25) * 100)}%`;
+    $('readyText').textContent = `HAIP 판정까지 ${s.waitLeft}분 남았어요 (25분 치 기록이 필요해요)`;
+  }
+}
 
 // ───────── F-03 바깥 · AI 예보 ─────────
 async function loadOutside() {
@@ -126,283 +196,42 @@ async function loadOutside() {
     const j = await res.json();
     if (!res.ok) throw new Error(j.error);
     outside = j;
+    say('');
   } catch (e) {
-    say(`바깥 날씨를 못 받았어요 (${e.message || '연결 문제'}). 교실 안 정보만으로 판단해요.`, true);
+    say(`바깥 날씨를 못 받았어요 (${e.message || '연결 문제'}). 교실 안 정보만으로 추천해요.`, true);
   }
   renderOutside();
 }
-
-async function loadEarth2() {
-  const url = load(KEY.earth2, '');
-  earth2 = null;
-  if (!url) return renderOutside();
-  $('earth2Status').textContent = 'Earth-2 서버에 연결하는 중…';
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 6000);
-    const res = await fetch(`${url.replace(/\/$/, '')}/forecast`, { signal: ctrl.signal });
-    clearTimeout(t);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    earth2 = await res.json();
-    $('earth2Status').textContent = `Earth-2 연결됨 · 예보 시작 ${String(earth2.init || '').slice(5, 16).replace('T', ' ')}`;
-  } catch {
-    $('earth2Status').textContent = 'Earth-2 서버가 꺼져 있어요 → ECMWF AIFS 예보로 대신해요.';
-  }
-  renderOutside();
-  refresh();
-}
-$('earth2Url').value = load(KEY.earth2, '');
-$('earth2Form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const v = $('earth2Url').value.trim();
-  if (v && !/^https:\/\//.test(v)) return ($('earth2Status').textContent = 'https:// 로 시작하는 주소를 넣어 주세요.');
-  save(KEY.earth2, v);
-  loadEarth2();
-});
 
 function renderOutside() {
   if (!outside) return;
   const n = outside.now;
-  $('outTime').textContent = `· ${n.time.slice(11, 16)} 기준`;
+  $('outTime').textContent = `${n.time.slice(11, 16)} 기준`;
   $('oTemp').textContent = `${n.temp}℃`;
   $('oRain').textContent = n.precip >= 0.1 ? `오는 중 (${n.precip}mm)` : '없음';
   const pm = outside.air?.pm25;
-  const pmKo = pm == null ? null : pm >= 76 ? '매우 나쁨' : pm >= 36 ? '나쁨' : pm >= 16 ? '보통' : '좋음';
-  $('oPm').textContent = pm == null ? '–' : `${Math.round(pm)}㎍/㎥ · ${pmKo}`;
-  // 접어 둔 메뉴 제목 옆에도 한 줄 요약 — 펴지 않아도 바깥 상태가 보이게
-  $('outBadge').textContent = `· ${n.temp}℃${n.precip >= 0.1 ? ' · 비' : ''}${pmKo ? ` · 미세먼지 ${pmKo}` : ''}`;
-  // AI 예보 띠: Earth-2(6시간 간격)가 있으면 그것, 없으면 AIFS(1시간 간격으로 이어 붙인 값) 6칸
-  const strip = $('aiStrip');
+  $('oPm').textContent = pm == null ? '–' : `${Math.round(pm)}㎍/㎥ · ${pm >= 76 ? '매우 나쁨' : pm >= 36 ? '나쁨' : pm >= 16 ? '보통' : '좋음'}`;
+  // AI 예보 6칸: ECMWF AIFS (못 받으면 일반 예보로 대신)
   let points, title;
-  if (earth2?.points?.length) {
-    title = 'AI 예보 · NVIDIA Earth-2 FourCastNet (6시간 간격)';
-    points = earth2.points.slice(0, 5).map((p) => ({ t: p.time.slice(11, 16), temp: p.t2m, rain: p.tp6h }));
-  } else if (outside.ai?.points?.length) {
+  if (outside.ai?.points?.length) {
     title = 'AI 예보 · ECMWF AIFS (앞으로 6시간)';
-    points = outside.ai.points.slice(0, 6).map((p) => ({ t: p.time.slice(11, 16), temp: p.temp, rain: p.precip }));
+    points = outside.ai.points;
   } else {
     title = '예보 · Open-Meteo (AI 예보를 못 받아 일반 예보로 대신)';
-    points = (outside.next || []).slice(0, 6).map((p) => ({ t: p.time.slice(11, 16), temp: p.temp, rain: p.precip }));
+    points = outside.next || [];
   }
   $('aiTitle').textContent = title;
-  strip.replaceChildren(...points.map((p) => {
+  $('aiStrip').replaceChildren(...points.slice(0, 6).map((p) => {
     const li = document.createElement('li');
+    const t = document.createElement('span'); t.textContent = p.time.slice(11, 16);
     const b = document.createElement('b'); b.textContent = `${Math.round(p.temp)}℃`;
-    const s = document.createElement('span'); s.textContent = p.t;
-    const r = document.createElement('small'); r.textContent = p.rain >= 0.2 ? `비 ${p.rain}mm` : '–';
-    li.append(s, b, r);
+    const r = document.createElement('small'); r.textContent = p.precip >= 0.2 ? `비 ${p.precip}mm` : '–';
+    li.append(t, b, r);
     return li;
   }));
 }
-
-// ───────── F-01 판단 받기 ─────────
-let pending = false;
-async function refresh() {
-  if (pending) return;
-  pending = true;
-  const now = nowText();
-  const cut = toMs(now) - KEEP_MIN * 60000;
-  const rows = readings.filter((r) => toMs(r.time) >= cut).map((r) => ({ time: r.time.slice(0, 16), temp: r.temp, humid: r.humid }));
-  try {
-    const res = await fetch('/api/decide', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rows: rows.length ? rows : undefined, people, lastVentAt: lastVent, now, outside, earth2, situations: activeSituations() }),
-    });
-    const j = await res.json();
-    if (!res.ok) throw new Error(j.error);
-    last = j;
-    if (asked) renderBoard(); // 답은 '지금 열까?'를 누른 뒤부터 보여 준다
-    renderIndoor();
-  } catch (e) {
-    say(`판단을 받지 못했어요: ${e.message}`, true);
-  } finally {
-    pending = false;
-  }
-}
-
-function renderBoard() {
-  const d = last.decision;
-  $('answer').hidden = false;
-  $('bTime').textContent = nowText().slice(5).replace('-', '/');
-  $('bUpdated').textContent = demo ? '시연 중' : '고른 값이 바뀌면 다시 판단해요';
-  // 창문이 이미 열려 있으면 '여세요' 대신 지금 상태에 맞는 말로 바꿔 보여 준다
-  let title = d.title;
-  if (windowOpen && (d.action === 'open' || d.action === 'short')) title = '지금 환기 중이에요';
-  else if (windowOpen && d.action === 'keep') title = '이제 닫아도 돼요';
-  const a = $('bAction');
-  if (a.textContent !== title) {
-    a.textContent = title;
-    a.classList.remove('changed'); void a.offsetWidth; a.classList.add('changed'); // 바뀔 때만 분필로 쓰는 효과
-  }
-  $('board').dataset.action = d.action;
-  $('bReasons').replaceChildren(...d.reasons.map((r) => {
-    const li = document.createElement('li');
-    const who = document.createElement('b'); who.textContent = r.who;
-    li.append(who, document.createTextNode(r.text));
-    return li;
-  }));
-  renderWindow();
-}
-
-// [지금 열까?] — ① 사람 수를 안 골랐고 센서도 없으면 먼저 고르게 한다
-$('askBtn').addEventListener('click', async () => {
-  if (!people && !readings.length) {
-    say('① 지금 사람이 얼마나 있는지 먼저 골라 주세요.', true);
-    document.querySelector('input[name="people"]').focus();
-    return;
-  }
-  asked = true;
-  say('');
-  await refresh();
-  $('answer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); // 버튼 바로 아래의 답으로
-});
-
-function renderIndoor() {
-  const i = last.indoor;
-  const chip = $('stateChip');
-  if (i.state) {
-    chip.hidden = false;
-    chip.querySelector('.key').style.background = FILL[i.state];
-    chip.querySelector('span').textContent = `${i.stateKo} · ${i.runMin}분째`;
-  } else chip.hidden = true;
-  const hasSensor = readings.length > 0;
-  $('readings').hidden = !hasSensor;
-  if (hasSensor) {
-    const r = readings[readings.length - 1];
-    $('rTemp').textContent = `${r.temp.toFixed(1)}℃`;
-    $('rHumid').textContent = `${Math.round(r.humid)}%`;
-    $('rAbs').textContent = i.absHumid != null ? `${i.absHumid.toFixed(1)}g/m³` : '–';
-  }
-  const ready = $('ready');
-  ready.hidden = !(hasSensor && i.ready === false);
-  if (!ready.hidden) {
-    const done = 25 - i.waitLeft;
-    $('readyFill').style.width = `${Math.max(4, (done / 25) * 100)}%`;
-    $('readyText').textContent = `AI 판정까지 ${i.waitLeft}분 남았어요 (25분 치 기록이 필요해요)`;
-  }
-}
-
-// ───────── F-04 창문 상태 · F-06 사건 기록 ─────────
-function logEvent(event, extra = {}) {
-  const e = { event, at: nowText(), state: last?.indoor?.state ?? null, stateKo: last?.indoor?.stateKo ?? null, ...extra };
-  const events = load(KEY.events, []);
-  events.push(e);
-  save(KEY.events, events.slice(-500));
-  // 서버에도 남긴다 (Supabase 설정이 없으면 조용히 넘어간다)
-  fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: 'event', event, at: e.at, state: e.state, source: extra.source ?? null }) }).catch(() => {});
-}
-
-// 창문 열림 ↔ 닫힘. 몇 분 열지는 정하지 않는다 — 닫은 시각만 '마지막 환기'로 기억해 사람 수 판단에 쓴다
-function setWindow(open) {
-  windowOpen = open;
-  save(KEY.window, open);
-  logEvent(open ? 'window_open' : 'window_close');
-  if (!open) { lastVent = nowText(); save(KEY.lastVent, lastVent); }
-  renderWindow();
-  refresh();
-}
-// 머리말 버튼과 답 안의 버튼을 지금 상태에 맞게
-function renderWindow() {
-  const w = $('winBtn');
-  w.textContent = windowOpen ? '창문 열려 있어요' : '창문 닫혀 있어요';
-  w.setAttribute('aria-pressed', String(windowOpen));
-  w.title = windowOpen ? '누르면 닫았다고 기록해요' : '누르면 열었다고 기록해요';
-  $('openBtn').textContent = windowOpen ? '창문 닫았어요' : '창문 열었어요';
-}
-$('winBtn').addEventListener('click', () => setWindow(!windowOpen));
-$('openBtn').addEventListener('click', () => setWindow(!windowOpen));
-$('heaterBtn').addEventListener('click', () => { logEvent('heater_on'); say('히터 켠 시각을 기록했어요.'); });
-
-// 머리말 시계
-const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-function tickClock() {
-  const d = new Date();
-  $('cDate').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})`;
-  $('cTime').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-// ───────── F-07 [AI] 교실 상황 알려 주기 ─────────
-// 화면에 보일 이름 — api/_lib/decide.js의 SITUATIONS와 같게 맞춘다
-const SIT_KO = { purifier_red: '공기청정기가 빨간색이에요', heater_broken: '히터가 안 돼요', dirty_smell: '교실이 더러워요·냄새나요', stuffy_sleepy: '답답하고 졸려요', too_cold: '너무 추워요' };
-
-// 지금 켜져 있는 상황 이름 목록 (정해 둔 이름만)
-function activeSituations() {
-  return Object.keys(situations).filter((id) => id in SIT_KO);
-}
-
-// 상황 켜기/끄기. 켤 때는 사건 기록으로 남긴다 (source: 'button' 버튼 / 'ai' AI가 바꿈)
-function setSituation(id, on, source) {
-  if (on) {
-    situations[id] = true;
-    logEvent(`situation_${id}`, { source });
-  } else delete situations[id];
-  save(KEY.situations, situations);
-  renderSituations();
-  refresh(); // 바뀐 상황으로 바로 다시 판단
-}
-
-// 버튼의 켜짐 표시
-function renderSituations() {
-  const active = activeSituations();
-  document.querySelectorAll('[data-sit]').forEach((b) => b.setAttribute('aria-pressed', String(active.includes(b.dataset.sit))));
-}
-
-document.querySelectorAll('[data-sit]').forEach((b) => {
-  b.addEventListener('click', () => {
-    const id = b.dataset.sit;
-    const on = !activeSituations().includes(id); // 켜져 있으면 끄고, 꺼져 있으면 켠다
-    setSituation(id, on, 'button');
-    $('sitMsg').textContent = on ? `‘${SIT_KO[id]}’를 판단에 넣었어요. 해결되면 다시 눌러 꺼 주세요.` : `‘${SIT_KO[id]}’를 껐어요.`;
-  });
-});
-
-// 자유 입력 → /api/situation (AI가 상황 하나로 바꾸거나, 애매하면 되묻는다)
-let askedQuestion = null; // AI가 되물은 질문 — 다음 입력 때 함께 보낸다
-$('sitForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const text = $('sitText').value.trim();
-  if (!text) return ($('sitMsg').textContent = '문장을 써 주세요.');
-  $('sitSend').disabled = true;
-  $('sitMsg').textContent = 'AI가 읽는 중이에요…';
-  try {
-    const res = await fetch('/api/situation', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, question: askedQuestion }),
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.error || '지금은 AI가 답하지 못해요. 위의 버튼으로 골라 주세요.');
-    $('sitText').value = '';
-    if (j.situation) {
-      askedQuestion = null;
-      $('sitFold').open = false; // 알아들었으면 입력칸을 접는다 (되물을 때는 열어 둔다)
-      setSituation(j.situation, true, 'ai');
-      $('sitMsg').textContent = `AI가 ‘${SIT_KO[j.situation]}’로 알아들었어요. 판단에 넣었어요. 틀렸으면 버튼을 눌러 꺼 주세요.`;
-    } else if (j.question) {
-      askedQuestion = j.question; // 되묻기: 질문을 보여 주고 대답을 기다린다
-      $('sitMsg').textContent = `AI가 물어요: ${j.question}`;
-      $('sitText').placeholder = '대답을 써 주세요';
-      $('sitText').focus();
-    } else {
-      askedQuestion = null;
-      $('sitMsg').textContent = '환기와 관계있는 상황을 찾지 못했어요. 맞는 게 있으면 위의 버튼으로 골라 주세요.';
-    }
-  } catch (err) {
-    askedQuestion = null;
-    $('sitMsg').textContent = err.message;
-  } finally {
-    $('sitSend').disabled = false;
-  }
-});
 
 // ───────── 시작 ─────────
-setInterval(tickClock, 1000);
-setInterval(() => !demo && refresh(), 60000); //      1분마다 다시 판단 (센서 값·시간이 흐르므로)
-setInterval(loadOutside, 10 * 60000); //               10분마다 바깥 날씨
-setInterval(loadEarth2, 30 * 60000); //                30분마다 Earth-2
-tickClock();
-renderSituations();
-renderWindow();
-loadOutside().then(() => { refresh(); loadEarth2(); });
+setInterval(loadOutside, 10 * 60000); //                         10분마다 바깥 날씨
+setInterval(() => readings.length && !demo && refresh(), 60000); // 센서가 있으면 1분마다 다시 판단
+loadOutside().then(refresh);

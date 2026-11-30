@@ -1,8 +1,8 @@
-// POST /api/decide — 지금 창문을 열까? (교실 안: HAIP 모델 또는 사람 수 / 바깥: 날씨·미세먼지·AI 예보)
-// 요청: { rows?: [{time, temp, humid}] (micro:bit 최근 기록), people?: "few"|"some"|"many",
-//         lastVentAt?: "YYYY-MM-DD HH:MM", now: "YYYY-MM-DD HH:MM", outside: (/api/outside 응답), earth2?: { points } }
-//         situations?: ["purifier_red", …] (F-07 사람이 켜 둔 교실 상황)
-import { decide, SITUATIONS } from './_lib/decide.js';
+// POST /api/decide — 지금 창문 열까 말까? 추천 한 문장 + 이유
+// 요청: { people?: "few"|"some"|"many", feelings?: ["stuffy", …] (② 교실 상태, 여러 개),
+//         rows?: [{time, temp, humid}] (센서가 있으면 micro:bit 최근 기록), outside?: (/api/outside 응답) }
+// 응답: { decision: { action, title, sub?, reasons[] }, indoor, outside }
+import { decide, FEELINGS } from './_lib/decide.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -14,11 +14,12 @@ export default async function handler(req, res) {
     try { b = JSON.parse(b); } catch { return res.status(400).json({ error: '요청 형식(JSON)이 맞지 않아요.' }); }
   }
   if (!b || typeof b !== 'object') return res.status(400).json({ error: '요청이 비어 있어요.' });
-  if (b.rows && b.rows.length > 600) return res.status(400).json({ error: '기록은 최근 600줄(10시간)까지만 보내 주세요.' });
-  // F-07 situations: 정해 둔 상황 이름만 받는다 (브라우저에서 온 값은 믿지 않는다)
-  if (b.situations != null && (!Array.isArray(b.situations) || b.situations.length > 5 || !b.situations.every((s) => s in SITUATIONS))) {
-    return res.status(400).json({ error: 'situations 값이 맞지 않아요.' });
+  // 브라우저에서 온 값은 믿지 않고 한 번 더 검사한다
+  if (b.people != null && !['few', 'some', 'many'].includes(b.people)) return res.status(400).json({ error: 'people 값이 맞지 않아요.' });
+  if (b.feelings != null && (!Array.isArray(b.feelings) || b.feelings.length > 5 || !b.feelings.every((f) => f in FEELINGS))) {
+    return res.status(400).json({ error: 'feelings 값이 맞지 않아요.' });
   }
+  if (b.rows && b.rows.length > 600) return res.status(400).json({ error: '기록은 최근 600줄(10시간)까지만 보내 주세요.' });
   const out = decide(b);
   if (out.error) return res.status(400).json({ error: out.error });
   return res.status(200).json(out);

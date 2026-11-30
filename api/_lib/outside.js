@@ -7,8 +7,7 @@ export const SCHOOL = {
   name: process.env.SCHOOL_NAME || '학교',
 };
 // AIFS 모델 이름 — Open-Meteo 문서(ecmwf-api)의 'ECMWF AIFS 0.25° Single' = ecmwf_aifs025_single (2026-11-30 확인)
-// API에 직접 넣어 보니 이 이름만 실제 값이 나왔다. ecmwf_aifs025는 오류 없이 빈 값(null)만 와서 뺐다.
-// AIFS는 6시간 간격 예보지만 Open-Meteo가 1시간 간격으로 이어 채워서 준다
+// API에 직접 넣어 보니 이 이름만 실제 값이 나왔다 (ecmwf_aifs025는 오류 없이 빈 값만 와서 뺐다)
 const AIFS_MODELS = ['ecmwf_aifs025_single'];
 const BASE = 'https://api.open-meteo.com/v1/forecast';
 const AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality';

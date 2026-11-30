@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>환기 알리미 — 지금 창문 열까?</title>
-  <meta name="description" content="교실에 사람이 얼마나 있는지, 교실 상황, 바깥 날씨·미세먼지·AI 예보를 함께 보고 지금 창문을 열지 알려 주는 서비스" />
+  <meta name="description" content="교실에 사람이 얼마나 있는지, 교실이 어떤지, 바깥 날씨·미세먼지·AI 예보를 보고 지금 창문을 열지 말지 추천하는 서비스" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f3d35'/%3E%3Cpath d='M8 20c4-6 12-6 16 0M10 13c3-3 9-3 12 0' stroke='%23f2f5ef' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <!-- F-08 화면 모드: CSS를 읽기 전에 밝게/어둡게를 먼저 정해, 처음 그릴 때 화면이 깜빡이지 않게 한다 -->
+  <!-- F-04 화면 모드: CSS를 읽기 전에 밝게/어둡게를 먼저 정해, 처음 그릴 때 화면이 깜빡이지 않게 한다 -->
   <script>
     (function () {
       var c;
@@ -19,113 +19,62 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 화면 전체를 가운데 한 줄(narrow)로: 위에서 아래로 ① 사람 수 → ② 교실 상황 → [지금 열까?] → 답 순서로 읽힌다 -->
   <header class="top">
     <div class="narrow head-row">
       <div>
         <h1>환기 알리미</h1>
-        <p class="lead">지금 창문을 열어도 될지 바로 알려 줘요</p>
+        <p class="lead">지금 창문을 열지 말지 추천해 줘요</p>
       </div>
-      <p class="clock" aria-label="지금 시각"><span id="cDate"></span><b id="cTime">--:--</b></p>
-    </div>
-    <div class="narrow toolbar">
-      <!-- F-04 창문 상태: 누를 때마다 열림 ↔ 닫힘 (사건 기록으로도 남는다) -->
-      <button type="button" class="win-pill" id="winBtn" aria-pressed="false">창문 닫혀 있어요</button>
-      <span class="toolbar-gap"></span>
-      <!-- F-08 화면 모드 버튼 (theme.js) -->
+      <!-- F-04 화면 모드 버튼 (theme.js) -->
       <div class="theme-switch" role="group" aria-label="화면 모드">
         <button type="button" data-theme-set="auto" aria-pressed="false">자동</button>
         <button type="button" data-theme-set="light" aria-pressed="false">밝게</button>
         <button type="button" data-theme-set="dark" aria-pressed="false">어둡게</button>
       </div>
-      <a class="btn" href="records.html">기록 보기</a>
     </div>
   </header>
 
   <main class="narrow">
     <p class="message" id="message" role="status" aria-live="polite"></p>
 
-    <!-- ① F-02 교실 안: 사람 수 (기본 입력) -->
-    <section class="step" id="stepPeople" aria-labelledby="qPeople">
-      <h2 class="step-q" id="qPeople"><span class="num">1</span>지금 사람은?</h2>
-      <div class="choice-row" role="radiogroup" aria-labelledby="qPeople">
-        <label><input type="radio" name="people" value="few" class="sr" /><span>적음</span></label>
-        <label><input type="radio" name="people" value="some" class="sr" /><span>보통</span></label>
-        <label><input type="radio" name="people" value="many" class="sr" /><span>많음</span></label>
-      </div>
-    </section>
-
-    <!-- ② F-07 [AI] 교실 상황 (있을 때만): 누르면 켜지고 다시 누르면 꺼진다. 끄는 것도 사람이 한다 -->
-    <section class="step" aria-labelledby="qSit">
-      <h2 class="step-q" id="qSit"><span class="num">2</span>교실 상황은? <small>있으면 골라 주세요</small></h2>
-      <!-- 버튼 이름(data-sit)은 api/_lib/decide.js의 SITUATIONS와 같아야 한다 -->
-      <div class="chips">
-        <button type="button" data-sit="stuffy_sleepy" aria-pressed="false">답답하고 졸려요<small></small></button>
-        <button type="button" data-sit="dirty_smell" aria-pressed="false">더러워요·냄새나요<small></small></button>
-        <button type="button" data-sit="purifier_red" aria-pressed="false">공기청정기가 빨간색<small></small></button>
-        <button type="button" data-sit="too_cold" aria-pressed="false">너무 추워요<small></small></button>
-        <button type="button" data-sit="heater_broken" aria-pressed="false">히터가 안 돼요<small></small></button>
-      </div>
-      <!-- 자유 입력: 서버(api/situation.js)에서 AI가 위 상황 중 하나로 바꾼다 -->
-      <details class="fold" id="sitFold">
-        <summary>버튼에 없으면 문장으로 알려 주기 (AI)</summary>
-        <form class="sit-form" id="sitForm">
-          <label class="sr" for="sitText">교실 상황을 문장으로 쓰기</label>
-          <input id="sitText" maxlength="200" autocomplete="off" placeholder="예: 애들이 다 졸고 있어요" />
-          <button class="btn" type="submit" id="sitSend">AI에게 알려 주기</button>
-        </form>
-        <p class="hint">이름 같은 개인정보는 쓰지 마세요. 쓴 문장은 저장하지 않아요.</p>
-      </details>
-      <p class="sit-msg" id="sitMsg" role="status" aria-live="polite"></p>
-    </section>
-
-    <!-- F-01 [AI] 지금 열까? — 누르면 바로 아래에 답이 나온다. 그 뒤로는 고른 값이 바뀔 때마다 답도 바뀐다 -->
-    <button type="button" class="ask" id="askBtn">지금 열까?</button>
-
-    <!-- 답: ①·②와 바깥 날씨·AI 예보를 합친 판단과 그 이유 -->
-    <section class="answer" id="answer" hidden aria-live="polite">
+    <!-- F-01 [AI] 추천: 아래 질문 ①·② 답과 바깥 날씨를 합친 한 문장 + 이유 -->
+    <section class="board-wrap" aria-live="polite">
       <div class="board" id="board">
         <div class="board-top">
           <span class="board-time" id="bTime">--:--</span>
-          <span class="board-reading" id="bUpdated"></span>
+          <span class="board-reading" id="bSub"></span>
         </div>
-        <p class="board-action" id="bAction">지금 창문 열까?</p>
+        <p class="board-action" id="bAction">사람 수를 골라 주세요</p>
         <ul class="board-reasons" id="bReasons"></ul>
-        <div class="board-actions">
-          <!-- 창문 상태 바꾸기 (머리말의 창문 버튼과 같은 일) -->
-          <button type="button" class="btn chalk" id="openBtn">창문 열었어요</button>
-          <button type="button" class="btn chalk-link" id="heaterBtn">히터 켰어요 (기록만)</button>
-        </div>
       </div>
       <div class="tray" aria-hidden="true"></div>
     </section>
 
-    <!-- 더 보기: 답의 근거를 자세히 (처음엔 접어 둔다) -->
-    <section class="more">
-      <!-- F-03 [AI] 바깥 — 날씨·미세먼지·AI 날씨 예보 -->
-      <details class="fold" id="outFold">
-        <summary>바깥 날씨 · AI 예보 <span class="fold-badge" id="outBadge"></span></summary>
-        <dl class="readings">
-          <div><dt>기온</dt><dd id="oTemp">–</dd></div>
-          <div><dt>비</dt><dd id="oRain">–</dd></div>
-          <div><dt>초미세먼지</dt><dd id="oPm">–</dd></div>
-        </dl>
-        <p class="mix-title"><span id="aiTitle">AI 예보</span> <span class="hint" id="outTime"></span></p>
-        <ol class="strip" id="aiStrip"></ol>
-        <details class="earth2">
-          <summary>Earth-2 예보 서버 연결 (선택)</summary>
-          <p class="hint">Colab에서 Earth-2 노트북을 켜고 받은 공개 주소를 넣으면 그 예보를 먼저 써요. 꺼져 있으면 ECMWF AIFS 예보로 대신해요.</p>
-          <form class="overall-row" id="earth2Form">
-            <input id="earth2Url" type="url" placeholder="https://xxxx.gradio.live" aria-label="Earth-2 서버 주소" />
-            <button class="btn" type="submit">연결</button>
-          </form>
-          <p class="hint" id="earth2Status"></p>
-        </details>
-      </details>
-
-      <!-- F-02 (선택) 센서가 있으면 micro:bit + HAIP 모델로 더 정확하게 -->
-      <details class="fold sensor-menu" id="sensorFold">
-        <!-- 접혀 있어도 연결 상태를 알 수 있게 제목 옆에 상태를 붙인다 -->
+    <!-- F-02 [AI] 교실 안: 질문 두 개 (답을 바꾸면 위 추천이 바로 바뀐다, 아무것도 저장하지 않는다) -->
+    <section class="card">
+      <h2>교실 안</h2>
+      <div class="q">
+        <p class="q-title" id="qPeople">① 지금 교실에 사람은?</p>
+        <div class="choice-row" role="radiogroup" aria-labelledby="qPeople">
+          <label><input type="radio" name="people" value="few" class="sr" /><span>적음</span></label>
+          <label><input type="radio" name="people" value="some" class="sr" /><span>보통</span></label>
+          <label><input type="radio" name="people" value="many" class="sr" /><span>많음</span></label>
+        </div>
+      </div>
+      <div class="q">
+        <p class="q-title" id="qFeel">② 지금 교실은 어때요? <small>여러 개 골라도 돼요</small></p>
+        <!-- data-feel 이름은 api/_lib/decide.js의 FEELINGS와 같아야 한다. 'ok'(괜찮아요)는 다른 것과 같이 고를 수 없다 -->
+        <div class="chips" role="group" aria-labelledby="qFeel">
+          <button type="button" data-feel="ok" aria-pressed="false">괜찮아요</button>
+          <button type="button" data-feel="stuffy" aria-pressed="false">답답하고 졸려요</button>
+          <button type="button" data-feel="smell" aria-pressed="false">냄새나요</button>
+          <button type="button" data-feel="purifier_red" aria-pressed="false">공기청정기가 빨간색이에요</button>
+          <button type="button" data-feel="cold" aria-pressed="false">추워요</button>
+          <button type="button" data-feel="heater_broken" aria-pressed="false">히터가 안 돼요</button>
+        </div>
+      </div>
+      <!-- (선택) 센서가 있으면: micro:bit을 연결하면 8분대 HAIP 모델의 '탁해지는 중'도 판단에 넣는다 -->
+      <details class="fold">
         <summary>센서가 있으면 <span class="fold-badge" id="sensorBadge">· 연결 안 됨</span></summary>
         <div class="sensor-row">
           <button type="button" class="btn primary" id="connectBtn">micro:bit 연결</button>
@@ -142,15 +91,30 @@
           <div class="ready-bar"><span id="readyFill"></span></div>
           <p class="hint" id="readyText"></p>
         </div>
-        <p class="hint">센서를 연결하면 사람 수 대신 8분대 HAIP 모델이 교실 온도·습도로 판단해요 (25분 치가 모인 뒤부터).</p>
+        <p class="hint">크롬·엣지에서 USB로 연결해요. 25분 치 기록이 모이면 HAIP 모델이 교실 상태를 판정해요. 시연 입력은 DS 측정 기록(11/19 아침)을 2초에 5분씩 흘려보내요.</p>
       </details>
+    </section>
+
+    <!-- F-03 [AI] 바깥: 날씨·미세먼지·AI 날씨 예보 (/api/outside) -->
+    <section class="card">
+      <div class="card-head">
+        <h2>바깥</h2>
+        <span class="hint" id="outTime"></span>
+      </div>
+      <dl class="readings">
+        <div><dt>기온</dt><dd id="oTemp">–</dd></div>
+        <div><dt>비</dt><dd id="oRain">–</dd></div>
+        <div><dt>초미세먼지</dt><dd id="oPm">–</dd></div>
+      </dl>
+      <p class="mix-title" id="aiTitle">AI 예보</p>
+      <ol class="strip" id="aiStrip"></ol>
     </section>
   </main>
 
   <footer class="foot">
     <div class="narrow">
-      <p>참고용 안내예요. 교실 상황과 선생님 판단을 먼저 따라 주세요.</p>
-      <p id="sources">교실 안 판정: 8분대 HAIP 교실 상태 분류 모델(랜덤포레스트) · 날씨·미세먼지: Open-Meteo (CC BY 4.0), 미세먼지는 CAMS 예보 모델 값(측정소 실측 아님) · AI 예보: ECMWF AIFS / NVIDIA Earth-2 FourCastNet · 문장 이해: Google Gemini</p>
+      <p>참고용 추천이에요. 교실 상황과 선생님 판단을 먼저 따라 주세요.</p>
+      <p>교실 안 판정(센서가 있을 때): 8분대 HAIP 교실 상태 분류 모델(랜덤포레스트) · 날씨·미세먼지: Open-Meteo (CC BY 4.0), 미세먼지는 CAMS 예보 모델 값(측정소 실측 아님) · AI 예보: ECMWF AIFS</p>
     </div>
   </footer>
 
