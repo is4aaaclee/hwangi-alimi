@@ -99,9 +99,8 @@ python tools/export_model.py --joblib state_classifier.joblib   # HAIP 원본으
 
 1. Supabase: Vercel Marketplace로 만들었다 (`vercel integration add supabase`) → `SUPABASE_URL`·`SUPABASE_SECRET_KEY`가 Vercel 환경 변수에 자동으로 들어감. 테이블은 `supabase/schema.sql`(처음) 또는 `supabase/migrate_v2.sql`(v1 테이블이 있을 때)
 2. Vercel 환경 변수: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY` (선택: `GEMINI_MODEL`, `SCHOOL_LAT`, `SCHOOL_LON` — 기본값 36.5765, 128.2440)
-3. `vercel deploy --prod` → 배포 주소로 `node tests/api_smoke.mjs https://hwangi-alimi.vercel.app`
-
-지금은 GitHub 자동 배포 연결이 안 되어 있어(`vercel git connect` 실패) push해도 사이트가 바뀌지 않는다. 배포는 `vercel deploy --prod`로 한다.
+3. `main`에 push하면 Vercel이 자동으로 배포한다 (GitHub 연결: 2026-11-30). 환경 변수만 바꿨을 때는 `vercel deploy --prod`로 다시 배포
+4. 배포 주소로 `node tests/api_smoke.mjs https://hwangi-alimi.vercel.app`
 
 secret 키·Gemini 키는 코드·GitHub·포스터 어디에도 넣지 않는다.
 

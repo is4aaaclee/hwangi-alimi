@@ -37,7 +37,7 @@ v2 첫 화면: **지금 창문 열까?** — 교실 안(micro:bit 1분 측정 + 
 - 환경 변수: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, (선택) `GEMINI_MODEL`, `SCHOOL_LAT`, `SCHOOL_LON`
 - 상황 이름 5개(`purifier_red` 등)는 `decide.js` SITUATIONS = `feedback.js` EVENTS(`situation_…`) = `schema.sql`·`migrate_v2.sql` event check = `main.js` SIT_KO·`index.html` data-sit 가 같아야 한다
 - F-07 자유 입력 문장은 저장하지 않는다 (개인정보). 저장하는 것은 상황 이름과 `note`('버튼'/'AI 변환')뿐
-- **배포:** https://hwangi-alimi.vercel.app · 태그 `v2.0` (2026-11-30) · GitHub 자동 배포 연결 안 됨 → `vercel deploy --prod`로 배포
+- **배포:** https://hwangi-alimi.vercel.app · 태그 `v2.0` (2026-11-30) · `main`에 push하면 자동 배포 (환경 변수만 바꾸면 `vercel deploy --prod`)
 - **시험 결과 (2026-11-30):** verify_port 587/587·0.978 / decide_cases 18개 / api_smoke 15개 통과 (배포 주소에서 피드백 저장 201)
 - 판단 규칙·근거·API: `README.md`
 
@@ -53,7 +53,7 @@ node tools/fit_cooling.mjs      # 열 시간 계수 k (인터넷 필요). 학교
 ## 다음 할 일 (12/5까지)
 1. ~~열 시간 k~~ → 0.00501 (2026-11-30, `node tools/fit_cooling.mjs`)
 2. ~~AIFS models 값~~ → `ecmwf_aifs025_single` (2026-11-30 확인)
-3. ~~Supabase·배포·태그 v2.0~~ (2026-11-30). 배포 시험 때 넣은 시험용 feedback 2줄·sessions 1줄이 있다 — 사용자 테스트 전에 지울지 결정
+3. ~~Supabase·배포·태그 v2.0~~ (2026-11-30). 배포 시험(api_smoke) 때 넣은 시험용 feedback·sessions 줄이 있다 — 사용자 테스트 전에 지울지 결정
 4. DS에게 받은 센서 블록으로 micro:bit 프로그램 완성(README) → 교실에서 크롬으로 연결 확인
 5. 사용자 5명 이상 테스트 (교실에서 켜 두거나 '시연 입력') → 피드백 반영 v1.1
 6. 결과보고서 → 포스터. 바뀐 점: `_handover/HISTORY.md` 6번
