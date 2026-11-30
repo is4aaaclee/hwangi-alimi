@@ -53,7 +53,8 @@ node tools/fit_cooling.mjs      # 열 시간 계수 k (인터넷 필요). 학교
 ## 다음 할 일 (12/5까지)
 1. ~~열 시간 k~~ → 0.00501 (2026-11-30, `node tools/fit_cooling.mjs`)
 2. ~~AIFS models 값~~ → `ecmwf_aifs025_single` (2026-11-30 확인)
-3. ~~Supabase·배포·태그 v2.0~~ (2026-11-30). 배포 시험(api_smoke) 때 넣은 시험용 feedback·sessions 줄이 있다 — 사용자 테스트 전에 지울지 결정
+3. ~~Supabase·배포·태그 v2.0~~ (2026-11-30). 시험용 줄은 2026-11-30에 지워 feedback·sessions 0줄에서 사용자 테스트 시작
+   ※ `node tests/api_smoke.mjs <배포 주소>`를 돌리면 시험용 feedback 2줄·sessions 1줄이 다시 생긴다 (note '이때 창문 열었음', event 'situation_stuffy_sleepy' 09:00, file_name 'ds_squad08_sungheun_dataset.csv') — 사용자 테스트 중에는 배포 주소로 돌리지 말 것
 4. DS에게 받은 센서 블록으로 micro:bit 프로그램 완성(README) → 교실에서 크롬으로 연결 확인
 5. 사용자 5명 이상 테스트 (교실에서 켜 두거나 '시연 입력') → 피드백 반영 v1.1
 6. 결과보고서 → 포스터. 바뀐 점: `_handover/HISTORY.md` 6번
