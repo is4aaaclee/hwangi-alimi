@@ -18,7 +18,7 @@ let windowOpen = load(KEY.window, false); // 지금 창문이 열려 있나 (몇
 let asked = false; //                       '지금 열까?'를 한 번 눌렀나 — 누르기 전에는 답을 숨긴다
 let outside = null, earth2 = null, last = null;
 let demo = null; // 시연 입력 중이면 { rows, i, timer }
-// F-07 켜 둔 교실 상황: { 상황 이름: 꺼지는 시각(ms) } — 새로고침해도 30분 동안 남는다
+// F-07 켜 둔 교실 상황: { 상황 이름: true } — 사람이 다시 눌러 끌 때까지 켜져 있다 (프로그램이 알아서 끄지 않는다, 새로고침해도 남음)
 let situations = load(KEY.situations, {});
 
 // ───────── 시각 ─────────
@@ -324,25 +324,18 @@ function tickClock() {
 }
 
 // ───────── F-07 [AI] 교실 상황 알려 주기 ─────────
-const SIT_MIN = 30; // 누른 상황을 판단에 넣어 두는 시간(분)
 // 화면에 보일 이름 — api/_lib/decide.js의 SITUATIONS와 같게 맞춘다
 const SIT_KO = { purifier_red: '공기청정기가 빨간색이에요', heater_broken: '히터가 안 돼요', dirty_smell: '교실이 더러워요·냄새나요', stuffy_sleepy: '답답하고 졸려요', too_cold: '너무 추워요' };
 
-// 아직 30분이 안 지난 상황 이름 목록. 시간이 지난 건 여기서 지운다
+// 지금 켜져 있는 상황 이름 목록 (정해 둔 이름만)
 function activeSituations() {
-  const now = Date.now();
-  let changed = false;
-  for (const [id, until] of Object.entries(situations)) {
-    if (until <= now) { delete situations[id]; changed = true; }
-  }
-  if (changed) save(KEY.situations, situations);
-  return Object.keys(situations);
+  return Object.keys(situations).filter((id) => id in SIT_KO);
 }
 
 // 상황 켜기/끄기. 켤 때는 사건 기록으로 남긴다 (source: 'button' 버튼 / 'ai' AI가 바꿈)
 function setSituation(id, on, source) {
   if (on) {
-    situations[id] = Date.now() + SIT_MIN * 60000; // 이미 켜져 있었으면 30분을 새로 센다
+    situations[id] = true;
     logEvent(`situation_${id}`, { source });
   } else delete situations[id];
   save(KEY.situations, situations);
@@ -350,18 +343,10 @@ function setSituation(id, on, source) {
   refresh(); // 바뀐 상황으로 바로 다시 판단
 }
 
-// 버튼의 켜짐 표시와 남은 시간 (1초마다 tick에서 부른다)
-let shownSits = '';
+// 버튼의 켜짐 표시
 function renderSituations() {
   const active = activeSituations();
-  document.querySelectorAll('[data-sit]').forEach((b) => {
-    const on = active.includes(b.dataset.sit);
-    b.setAttribute('aria-pressed', String(on));
-    b.querySelector('small').textContent = on ? ` ${Math.ceil((situations[b.dataset.sit] - Date.now()) / 60000)}분` : ''; // 켜진 상황: 남은 시간
-  });
-  // 30분이 지나 꺼진 상황이 있으면 다시 판단한다
-  const key = active.join(',');
-  if (key !== shownSits) { const before = shownSits; shownSits = key; if (before && last) refresh(); }
+  document.querySelectorAll('[data-sit]').forEach((b) => b.setAttribute('aria-pressed', String(active.includes(b.dataset.sit))));
 }
 
 document.querySelectorAll('[data-sit]').forEach((b) => {
@@ -369,7 +354,7 @@ document.querySelectorAll('[data-sit]').forEach((b) => {
     const id = b.dataset.sit;
     const on = !activeSituations().includes(id); // 켜져 있으면 끄고, 꺼져 있으면 켠다
     setSituation(id, on, 'button');
-    $('sitMsg').textContent = on ? `‘${SIT_KO[id]}’를 30분 동안 판단에 넣어요.` : `‘${SIT_KO[id]}’를 껐어요.`;
+    $('sitMsg').textContent = on ? `‘${SIT_KO[id]}’를 판단에 넣었어요. 해결되면 다시 눌러 꺼 주세요.` : `‘${SIT_KO[id]}’를 껐어요.`;
   });
 });
 
@@ -394,7 +379,7 @@ $('sitForm').addEventListener('submit', async (e) => {
       askedQuestion = null;
       $('sitFold').open = false; // 알아들었으면 입력칸을 접는다 (되물을 때는 열어 둔다)
       setSituation(j.situation, true, 'ai');
-      $('sitMsg').textContent = `AI가 ‘${SIT_KO[j.situation]}’로 알아들었어요. 30분 동안 판단에 넣어요. 틀렸으면 버튼을 눌러 꺼 주세요.`;
+      $('sitMsg').textContent = `AI가 ‘${SIT_KO[j.situation]}’로 알아들었어요. 판단에 넣었어요. 틀렸으면 버튼을 눌러 꺼 주세요.`;
     } else if (j.question) {
       askedQuestion = j.question; // 되묻기: 질문을 보여 주고 대답을 기다린다
       $('sitMsg').textContent = `AI가 물어요: ${j.question}`;
@@ -414,7 +399,6 @@ $('sitForm').addEventListener('submit', async (e) => {
 
 // ───────── 시작 ─────────
 setInterval(tickClock, 1000);
-setInterval(renderSituations, 1000); //                 상황 버튼의 남은 시간
 setInterval(() => !demo && refresh(), 60000); //      1분마다 다시 판단 (센서 값·시간이 흐르므로)
 setInterval(loadOutside, 10 * 60000); //               10분마다 바깥 날씨
 setInterval(loadEarth2, 30 * 60000); //                30분마다 Earth-2

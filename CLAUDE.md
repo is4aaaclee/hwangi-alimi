@@ -32,7 +32,7 @@ v2 첫 화면: **지금 창문 열까?** — 가운데 한 줄 흐름: ① 지�
 | F-04 | 창문 상태 (열었어요·닫았어요) | `main.js` setWindow / renderWindow |
 | F-05 [AI] | 기록 보기 (v1 화면) | `records.html`, `records.js` → `api/classify.js` |
 | F-06 | 사건 기록 | `main.js` logEvent → `api/feedback.js` (kind 'event') |
-| F-07 [AI] | 교실 상황 알려 주기 (버튼 5개 30분 유지 + 자유 입력 → Gemini) | `main.js` setSituation → `api/decide.js` situations → `api/_lib/decide.js` SITUATIONS / `api/situation.js` |
+| F-07 [AI] | 교실 상황 알려 주기 (버튼 5개: 사람이 켜고 끈다, 자동으로 꺼지지 않음 + 자유 입력 → Gemini) | `main.js` setSituation → `api/decide.js` situations → `api/_lib/decide.js` SITUATIONS / `api/situation.js` |
 | F-08 | 화면 모드 (자동·밝게·어둡게) | 두 HTML `<head>`의 짧은 스크립트(깜빡임 방지) + `theme.js`, `style.css` `:root[data-theme="dark"]` |
 
 - 저장: `supabase/schema.sql`(새 프로젝트) / `supabase/migrate_v2.sql`(v1 테이블이 이미 있으면)
