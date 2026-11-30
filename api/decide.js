@@ -1,7 +1,7 @@
 // POST /api/decide — 지금 창문을 열까? (교실 안: HAIP 모델 또는 사람 수 / 바깥: 날씨·미세먼지·AI 예보)
 // 요청: { rows?: [{time, temp, humid}] (micro:bit 최근 기록), people?: "few"|"some"|"many",
 //         lastVentAt?: "YYYY-MM-DD HH:MM", now: "YYYY-MM-DD HH:MM", outside: (/api/outside 응답), earth2?: { points } }
-//         situations?: ["purifier_red", …] (F-07 사람이 알려 준 상황, 30분 동안 유지된 것)
+//         situations?: ["purifier_red", …] (F-07 사람이 켜 둔 교실 상황)
 import { decide, SITUATIONS } from './_lib/decide.js';
 
 export default async function handler(req, res) {
