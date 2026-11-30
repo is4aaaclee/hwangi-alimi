@@ -24,26 +24,26 @@
   --radius: 12px;
   font-family: 'Pretendard Variable', Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --page: #0f1513;
-    --surface: #18201d;
-    --ink: #e8eeea;
-    --ink-2: #9ba8a2;
-    --hair: #29332f;
-    --hair-strong: #39453f;
-    --axis: #47534e;
-    --line: #d3dcd7;
-    --primary: #2f6151;
-    --focus: #6aabf1;
-    --board: #17322a;
-    --tray: #3a4440;
-    --st-stable: #56605b;
-    --st-gentle: #e76624;
-    --st-sharp: #00a888;
-    --st-falling: #338ced;
-  }
+/* F-08 어두운 화면 — <head> 스크립트가 data-theme="dark"를 붙였을 때만 쓴다
+   ('자동'이면 그 스크립트가 시스템 설정을 보고 정하므로, 여기서는 시스템 설정을 직접 보지 않는다) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0f1513;
+  --surface: #18201d;
+  --ink: #e8eeea;
+  --ink-2: #9ba8a2;
+  --hair: #29332f;
+  --hair-strong: #39453f;
+  --axis: #47534e;
+  --line: #d3dcd7;
+  --primary: #2f6151;
+  --focus: #6aabf1;
+  --board: #17322a;
+  --tray: #3a4440;
+  --st-stable: #56605b;
+  --st-gentle: #e76624;
+  --st-sharp: #00a888;
+  --st-falling: #338ced;
 }
 
 * { box-sizing: border-box; }
@@ -60,7 +60,7 @@ code { font-size: 0.92em; background: var(--hair); padding: 0 4px; border-radius
 .top { padding: 36px 0 24px; }
 .top-inner { display: flex; gap: 32px; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; }
 h1 { font-size: 34px; font-weight: 820; letter-spacing: -0.03em; line-height: 1.2; }
-.lead { color: var(--ink-2); margin-top: 6px; font-size: 17px; }
+.lead { color: var(--ink-2); margin-top: 6px; font-size: 17px; text-wrap: balance; } /* 줄이 바뀔 때 한 글자만 남지 않게 */
 .load { display: grid; gap: 8px; justify-items: end; max-width: 560px; }
 .upload { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .start { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-2); }
@@ -185,7 +185,7 @@ th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); 
 
 @media (max-width: 900px) {
   .stage { grid-template-columns: 1fr; }
-  .load { justify-items: start; }
+  .load, .top-right { justify-items: start; }
   .load .hint { text-align: left; }
   .upload { justify-content: flex-start; }
   .seg { grid-template-columns: 1fr; }
@@ -199,7 +199,13 @@ th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); 
 }
 
 /* ───────── v2 첫 화면: 지금 창문 열까? ───────── */
-.topnav { display: flex; gap: 8px; }
+.topnav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* ── F-08 화면 모드 버튼: 세 칸이 붙은 모양, 고른 칸만 진하게 ── */
+.theme-switch { display: inline-flex; border: 1px solid var(--hair-strong); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.theme-switch button { border: 0; background: none; padding: 9px 12px; font-size: 14px; font-weight: 600; color: var(--ink-2); cursor: pointer; line-height: 1.2; }
+.theme-switch button + button { border-left: 1px solid var(--hair-strong); }
+.theme-switch button[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
+.top-right { display: grid; gap: 12px; justify-items: end; }
 .back { margin-bottom: 6px; font-size: 14px; }
 .back a, .foot a { color: var(--ink-2); }
 /* 이유 목록: 왼쪽 이름 칸 너비를 가장 긴 이름('사람이 알려 줌')에 맞춰 모든 줄을 가지런히 */
@@ -210,11 +216,7 @@ th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); 
 .btn.chalk { background: transparent; color: var(--chalk); border: 2px solid var(--chalk); font-size: 18px; padding: 12px 20px; border-radius: 12px; }
 .btn.chalk:hover { background: rgba(255, 255, 255, 0.08); }
 .btn.small { padding: 6px 12px; font-size: 14px; justify-self: start; }
-.countdown { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.cd-label { color: var(--chalk-2); font-size: 17px; }
-.cd-time { font-size: 44px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 
-.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px; }
 .card { background: var(--surface); border: 1px solid var(--hair); border-radius: var(--radius); padding: 22px; display: grid; gap: 14px; align-content: start; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .card h2 { font-size: 19px; font-weight: 720; }
@@ -237,15 +239,10 @@ th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); 
 .strip b { font-size: 17px; }
 .strip small { font-size: 12px; color: var(--ink-2); }
 /* ── F-07 교실 상황 알려 주기 (칠판 아래) ── */
-.situations { margin-top: 20px; background: var(--surface); border: 1px solid var(--hair); border-radius: var(--radius); padding: 22px; display: grid; gap: 12px; }
-.situations h2 { font-size: 19px; font-weight: 720; }
-.sit-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
-.sit-buttons .btn small { font-weight: 500; font-size: 13px; }
-.sit-buttons .btn[aria-pressed='true'] { background: var(--ink); color: var(--surface); border-color: var(--ink); } /* 켜진 상황 */
 .sit-form { display: flex; gap: 8px; }
 .sit-form input { flex: 1; min-width: 0; border: 1px solid var(--hair-strong); background: var(--surface); border-radius: 10px; padding: 10px 12px; }
 .sit-msg { font-size: 15px; font-weight: 600; min-height: 1.6em; }
-@media (max-width: 520px) { .sit-form { flex-direction: column; } .sit-buttons .btn { flex: 1 1 100%; justify-content: center; } }
+@media (max-width: 520px) { .sit-form { flex-direction: column; } }
 
 /* ── 교실 안 카드: 접는 '센서가 있으면' 메뉴 ── */
 .sensor-menu summary { cursor: pointer; font-weight: 600; font-size: 15px; }
@@ -255,5 +252,69 @@ th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); 
 .earth2 > * + * { margin-top: 8px; }
 .foot p + p { margin-top: 4px; }
 .log-panel { margin-top: 0; margin-bottom: 20px; }
-@media (max-width: 900px) { .cards { grid-template-columns: 1fr; } .strip { grid-template-columns: repeat(3, 1fr); } .board-reasons { grid-template-columns: 1fr; gap: 0; } .board-reasons b { margin-top: 6px; } }
+@media (max-width: 900px) { .strip { grid-template-columns: repeat(3, 1fr); } .board-reasons { grid-template-columns: 1fr; gap: 0; } .board-reasons b { margin-top: 6px; } }
 a.btn { color: var(--ink); }
+
+/* ───────── 첫 화면: 가운데 한 줄 흐름 (① 사람 수 → ② 교실 상황 → 지금 열까? → 답) ───────── */
+.narrow { width: min(760px, 100% - 32px); margin-inline: auto; }
+.head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.clock { text-align: right; color: var(--ink-2); font-size: 14px; line-height: 1.3; white-space: nowrap; }
+.clock b { display: block; color: var(--ink); font-size: 30px; font-weight: 780; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.toolbar-gap { flex: 1; }
+/* 창문 상태 표시 겸 버튼: 열려 있으면 파란색('환기·식는 중' 색)으로 */
+.win-pill { border: 1px solid var(--hair-strong); background: var(--surface); border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 650; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.win-pill::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--hair-strong); }
+.win-pill[aria-pressed='true'] { border-color: var(--st-falling); color: var(--st-falling); }
+.win-pill[aria-pressed='true']::before { background: var(--st-falling); }
+
+/* 단계 묶음: 번호 동그라미 + 질문 */
+.step { margin-top: 22px; display: grid; gap: 12px; }
+.step-q { font-size: 18px; font-weight: 720; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.step-q .num { width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--surface); font-size: 14px; display: inline-grid; place-items: center; flex: none; transform: translateY(-2px); }
+.step-q small { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+
+/* ① 사람 수: 크게 누르는 세 칸 (안의 라디오는 화면에서 숨기고 글자 칸을 버튼처럼) */
+.choice-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.choice-row label { cursor: pointer; }
+.choice-row span { display: grid; place-items: center; min-height: 60px; border: 1.5px solid var(--hair-strong); border-radius: 12px; background: var(--surface); font-size: 19px; font-weight: 650; }
+.choice-row label:hover span { border-color: var(--ink-2); }
+.choice-row input:checked + span { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.choice-row input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* ② 교실 상황: 켜고 끄는 알약 버튼 */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { border: 1.5px solid var(--hair-strong); background: var(--surface); border-radius: 999px; padding: 9px 16px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.chips button:hover { border-color: var(--ink-2); }
+.chips button[aria-pressed='true'] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.chips small { font-weight: 500; font-size: 12px; opacity: 0.8; }
+
+/* 접는 메뉴 공통 */
+.fold summary { cursor: pointer; font-weight: 600; font-size: 15px; color: var(--ink-2); padding: 4px 0; }
+.fold[open] > summary { margin-bottom: 10px; }
+.fold > * + * { margin-top: 10px; }
+.fold-badge { font-weight: 500; }
+
+/* [지금 열까?] 큰 버튼 */
+.ask { width: 100%; margin-top: 26px; border: 0; border-radius: 14px; background: var(--ink); color: var(--surface); font-size: 22px; font-weight: 780; padding: 20px; cursor: pointer; letter-spacing: -0.01em; }
+.ask:hover { filter: brightness(1.15); }
+
+/* 답: 버튼 바로 아래에 붙는 칠판 */
+.answer { margin-top: 14px; }
+.answer .board { min-height: 0; padding: 22px 26px 24px; }
+.answer .board-action { font-size: clamp(34px, 6vw, 54px); }
+.answer .board-reasons { font-size: 16px; }
+.btn.chalk-link { background: none; border: 0; color: var(--chalk-2); font-weight: 500; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* 더 보기 (바깥 날씨·AI 예보, 센서) */
+.more { margin-top: 22px; display: grid; gap: 10px; }
+.more .fold { background: var(--surface); border: 1px solid var(--hair); border-radius: var(--radius); padding: 12px 16px; }
+.more .fold[open] { padding-bottom: 16px; }
+
+@media (max-width: 520px) {
+  h1 { font-size: 28px; }
+  .clock b { font-size: 24px; }
+  .choice-row span { min-height: 54px; font-size: 17px; }
+  .strip { grid-template-columns: repeat(3, 1fr); }
+  .toolbar-gap { display: none; }
+}

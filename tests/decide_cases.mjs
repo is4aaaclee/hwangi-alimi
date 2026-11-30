@@ -69,15 +69,14 @@ extra('   제목에 "공기청정기를 세게"', o.decision.title.includes('공
 check('T-14 더러움·냄새 → 탁해지는 중으로 보고 연다', decide({ rows: calm, outside: sky(), now: at, situations: ['dirty_smell'] }), 'open');
 check('T-14 답답·졸림 (센서 없음, 사람 적음·방금 환기) → 연다', decide({ people: 'few', lastVentAt: '2026-11-19 08:40', now: at, outside: sky(), situations: ['stuffy_sleepy'] }), 'open');
 o = decide({ rows: stale, outside: sky(), now: '2026-11-19 09:15', situations: ['heater_broken'] });
-check('T-14 공기 탁해짐 + 히터 안 됨 → 3분만', o, 'open');
-extra('   열 시간 3분', o.decision.minutes === 3);
+check('T-14 공기 탁해짐 + 히터 안 됨 → 잠깐만', o, 'short');
 extra('   "선생님께 알려 주세요"', has(o, '알려 주세요', '선생님께'));
 o = decide({ rows: calm, outside: sky(), now: at, situations: ['too_cold'] });
 check('T-14 안정 + 너무 추움 → 그대로 두고 선생님께 알림', o, 'keep');
 extra('   "선생님께 알려 주세요"', has(o, '알려 주세요', '선생님께'));
 o = decide({ rows: calm, outside: sky(), now: at, situations: ['stuffy_sleepy', 'too_cold'] });
-check('T-14 답답·졸림 + 너무 추움 → 3분만 연다', o, 'open');
-extra('   열 시간 3분', o.decision.minutes === 3);
+check('T-14 답답·졸림 + 너무 추움 → 잠깐만 연다', o, 'short');
+extra('   제목에 "잠깐만"', o.decision.title.includes('잠깐만'));
 check('T-14 모르는 상황 이름은 무시', decide({ rows: calm, outside: sky(), now: at, situations: ['hack'] }), 'keep');
 console.log(fails ? `❌ ${fails}개 실패` : '✅ 모두 통과');
 process.exit(fails ? 1 : 0);

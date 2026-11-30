@@ -1,7 +1,6 @@
 // 지금 창문을 열까? — 교실 안 판단 × 바깥 판단을 합친다 (네트워크 없이 시험할 수 있게 순수 함수로)
 import { analyze, validateRows } from './analyze.js';
 import { isStale, RULES, STATE_INFO } from './rules.js';
-import { ventMinutes } from './cooling.js';
 import { LOOKBACK_MIN } from './features.js';
 
 // 미세먼지 '나쁨' 기준 (환경부 예보 등급): PM2.5 36 이상, PM10 81 이상
@@ -19,7 +18,6 @@ export const SITUATIONS = {
   stuffy_sleepy: '답답하고 졸려요',
   too_cold: '너무 추워요',
 };
-export const COLD_VENT_MIN = 3; // 히터가 안 되거나 너무 추울 때 여는 시간 (사람이 정한 값)
 
 const toMin = (t) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(t || '');
@@ -102,12 +100,7 @@ export function decide(input) {
   const indoor = judgeIndoor(input);
   if (indoor.error) return { error: indoor.error };
   const outside = judgeOutside(input.outside, input.earth2);
-  const tin = Number.isFinite(indoor.temp) ? indoor.temp : 20; // 교실 온도를 모르면 20℃로 가정
-  const vent = ventMinutes(tin, outside.temp);
   const reasons = [{ who: '교실 안', text: indoor.text }, { who: '바깥', text: outside.text }];
-  const ventText = vent.method === 'room'
-    ? `${vent.minutes}분 열면 교실이 약 ${vent.drop}℃ 내려가요 (18℃ 아래로는 안 내려가게 계산).`
-    : `바깥 ${outside.temp ?? '?'}℃ 기준 기본 규칙으로 ${vent.minutes}분이에요.`;
   if (outside.rainSoon) reasons.push({ who: 'AI 예보', text: `${outside.rainSoon.by}: ${outside.rainSoon.time}쯤 비 소식(${outside.rainSoon.mm}mm/${outside.rainSoon.window}) — 그 전에 환기해 두세요.` });
   else if (outside.ai) reasons.push({ who: 'AI 예보', text: `${outside.ai.name}: 앞으로 비 소식 없어요.` });
 
@@ -122,27 +115,26 @@ export function decide(input) {
   const stale = indoor.stale === true || purifier || stuffy;
 
   let d;
-  if (indoor.forgotten && !purifier && !stuffy) d = { action: 'close', minutes: 0, title: '이제 닫으세요' };
+  // '몇 분 열지'는 말하지 않는다 — 열지·말지·닫을지만 알려 준다
+  if (indoor.forgotten && !purifier && !stuffy) d = { action: 'close', title: '이제 닫으세요' };
   else if (stale) {
     if (outside.dust) {
       d = purifier
-        ? { action: 'closed', minutes: 0, title: '창문은 닫고 공기청정기를 세게 틀어 주세요', extra: '공기청정기가 빨간색인데 바깥 미세먼지도 나빠요. 창문을 열면 더 나빠져요.' }
-        : { action: 'closed', minutes: 0, title: '창문은 닫아 두세요', extra: '바깥 미세먼지가 나빠요. 공기청정기를 켜 주세요.' };
-    } else if (outside.rainNow) d = { action: 'short', minutes: 3, title: '3분만 짧게 여세요', extra: '비가 와서 짧게만 여는 게 좋아요.' };
+        ? { action: 'closed', title: '창문은 닫고 공기청정기를 세게 틀어 주세요', extra: '공기청정기가 빨간색인데 바깥 미세먼지도 나빠요. 창문을 열면 더 나빠져요.' }
+        : { action: 'closed', title: '창문은 닫아 두세요', extra: '바깥 미세먼지가 나빠요. 공기청정기를 켜 주세요.' };
+    } else if (outside.rainNow) d = { action: 'short', title: '비가 와서 잠깐만 여세요', extra: '비가 들이치지 않게 짧게만 열어요.' };
     else {
-      d = { action: 'open', minutes: vent.minutes, title: `지금 ${vent.minutes}분 여세요`, extra: ventText };
-      if (purifier) d.extra = `공기청정기가 빨간색이에요. 바깥 미세먼지는 괜찮으니 창문으로 환기해요. ${ventText}`;
+      d = { action: 'open', title: '지금 창문을 여세요' };
+      if (purifier) d.extra = '공기청정기가 빨간색이에요. 바깥 미세먼지는 괜찮으니 창문으로 환기해요.';
     }
   } else if (indoor.stale === false) {
-    d = { action: 'keep', minutes: 0, title: '지금은 그대로 두세요' };
+    d = { action: 'keep', title: '지금은 그대로 두세요' };
     if (outside.rainSoon && !outside.dust) d.extra = '비가 오기 전에 한 번 환기해 두면 좋아요.';
-  } else d = { action: 'wait', minutes: 0, title: '교실 정보를 알려 주세요' };
+  } else d = { action: 'wait', title: '교실 정보를 알려 주세요' };
 
-  // 히터 안 됨·너무 추움: 열어야 하면 3분만, 그리고 선생님께 알리도록 한다
-  if (cold && d.action === 'open' && d.minutes > COLD_VENT_MIN) {
-    d = { ...d, minutes: COLD_VENT_MIN, title: `지금 ${COLD_VENT_MIN}분만 여세요`, extra: `교실이 추워서 ${COLD_VENT_MIN}분만 짧게 열어요.` };
-  }
+  // 히터 안 됨·너무 추움: 열어야 하면 잠깐만, 그리고 선생님께 알리도록 한다
+  if (cold && d.action === 'open') d = { ...d, action: 'short', title: '잠깐만 여세요', extra: '교실이 추워서 짧게만 열어요.' };
   if (d.extra) reasons.push({ who: '그래서', text: d.extra });
   if (cold) reasons.push({ who: '알려 주세요', text: has('heater_broken') ? '히터가 안 된다고 선생님께 알려 주세요.' : '교실이 너무 춥다고 선생님께 알려 주세요.' });
-  return { decision: { ...d, reasons }, indoor, outside, vent, situations: sits };
+  return { decision: { ...d, reasons }, indoor, outside, situations: sits };
 }

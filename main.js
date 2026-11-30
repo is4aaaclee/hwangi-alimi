@@ -1,8 +1,9 @@
 // 환기 알리미 첫 화면 — 지금 창문 열까?
-// F-01 [AI] 판단(교실 안 × 바깥) · F-02 [AI] 교실 안(micro:bit + HAIP 모델 / 사람 수) · F-03 [AI] 바깥(날씨·미세먼지·AI 예보)
-// F-04 창문 열었어요 → N분 뒤 이제 닫으세요 · F-06 사건 기록(창문·히터) · F-07 [AI] 교실 상황 알려 주기
+// 흐름: ① 사람 수 → ② 교실 상황(있으면) → [지금 열까?] → 바로 아래에 답 (그 뒤로는 고른 값이 바뀌면 답도 바뀜)
+// F-01 [AI] 판단(교실 안 × 바깥) · F-02 [AI] 교실 안(사람 수 / 선택: micro:bit + HAIP 모델) · F-03 [AI] 바깥(날씨·미세먼지·AI 예보)
+// F-04 창문 상태(열었어요·닫았어요) · F-06 사건 기록(창문·히터) · F-07 [AI] 교실 상황 알려 주기
 const $ = (id) => document.getElementById(id);
-const KEY = { readings: 'hwangi.readings', people: 'hwangi.people', lastVent: 'hwangi.lastVent', open: 'hwangi.open', events: 'hwangi.events', earth2: 'hwangi.earth2', situations: 'hwangi.situations' };
+const KEY = { readings: 'hwangi.readings', people: 'hwangi.people', lastVent: 'hwangi.lastVent', window: 'hwangi.window', events: 'hwangi.events', earth2: 'hwangi.earth2', situations: 'hwangi.situations' };
 const FILL = { stable: 'var(--st-stable)', 'gentle rise': 'var(--st-gentle)', 'sharp rise': 'var(--st-sharp)', falling: 'var(--st-falling)' };
 const KEEP_MIN = 120; // 판단에 보내는 기록: 최근 2시간
 
@@ -13,7 +14,8 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 let readings = load(KEY.readings, []); // [{time: 'YYYY-MM-DD HH:MM:SS', temp, humid}]
 let people = load(KEY.people, null);
 let lastVent = load(KEY.lastVent, null); // 마지막으로 '창문 닫았어요'를 누른 시각
-let openSession = load(KEY.open, null); //  { openedAt(ms), planned(분) }
+let windowOpen = load(KEY.window, false); // 지금 창문이 열려 있나 (몇 분 열지는 세지 않는다)
+let asked = false; //                       '지금 열까?'를 한 번 눌렀나 — 누르기 전에는 답을 숨긴다
 let outside = null, earth2 = null, last = null;
 let demo = null; // 시연 입력 중이면 { rows, i, timer }
 // F-07 켜 둔 교실 상황: { 상황 이름: 꺼지는 시각(ms) } — 새로고침해도 30분 동안 남는다
@@ -114,7 +116,7 @@ function stopDemo() {
 // 사람 수 (센서가 없거나 준비 중일 때)
 document.querySelectorAll('input[name="people"]').forEach((r) => {
   r.checked = r.value === people;
-  r.addEventListener('change', () => { people = r.value; save(KEY.people, people); refresh(); });
+  r.addEventListener('change', () => { people = r.value; save(KEY.people, people); say(''); refresh(); }); // 바꾸면 답도 바로 바뀐다
 });
 
 // ───────── F-03 바깥 · AI 예보 ─────────
@@ -161,11 +163,14 @@ $('earth2Form').addEventListener('submit', (e) => {
 function renderOutside() {
   if (!outside) return;
   const n = outside.now;
-  $('outTime').textContent = `${n.time.slice(11, 16)} 기준`;
+  $('outTime').textContent = `· ${n.time.slice(11, 16)} 기준`;
   $('oTemp').textContent = `${n.temp}℃`;
   $('oRain').textContent = n.precip >= 0.1 ? `오는 중 (${n.precip}mm)` : '없음';
   const pm = outside.air?.pm25;
-  $('oPm').textContent = pm == null ? '–' : `${Math.round(pm)}㎍/㎥ · ${pm >= 76 ? '매우 나쁨' : pm >= 36 ? '나쁨' : pm >= 16 ? '보통' : '좋음'}`;
+  const pmKo = pm == null ? null : pm >= 76 ? '매우 나쁨' : pm >= 36 ? '나쁨' : pm >= 16 ? '보통' : '좋음';
+  $('oPm').textContent = pm == null ? '–' : `${Math.round(pm)}㎍/㎥ · ${pmKo}`;
+  // 접어 둔 메뉴 제목 옆에도 한 줄 요약 — 펴지 않아도 바깥 상태가 보이게
+  $('outBadge').textContent = `· ${n.temp}℃${n.precip >= 0.1 ? ' · 비' : ''}${pmKo ? ` · 미세먼지 ${pmKo}` : ''}`;
   // AI 예보 띠: Earth-2(6시간 간격)가 있으면 그것, 없으면 AIFS(1시간 간격으로 이어 붙인 값) 6칸
   const strip = $('aiStrip');
   let points, title;
@@ -207,7 +212,7 @@ async function refresh() {
     const j = await res.json();
     if (!res.ok) throw new Error(j.error);
     last = j;
-    renderBoard();
+    if (asked) renderBoard(); // 답은 '지금 열까?'를 누른 뒤부터 보여 준다
     renderIndoor();
   } catch (e) {
     say(`판단을 받지 못했어요: ${e.message}`, true);
@@ -218,24 +223,40 @@ async function refresh() {
 
 function renderBoard() {
   const d = last.decision;
+  $('answer').hidden = false;
   $('bTime').textContent = nowText().slice(5).replace('-', '/');
-  $('bUpdated').textContent = demo ? '시연 중' : '1분마다 다시 판단해요';
-  if (!openSession) {
-    const a = $('bAction');
-    if (a.textContent !== d.title) {
-      a.textContent = d.title;
-      a.classList.remove('changed'); void a.offsetWidth; a.classList.add('changed'); // 바뀔 때만 분필로 쓰는 효과
-    }
-    $('board').dataset.action = d.action;
+  $('bUpdated').textContent = demo ? '시연 중' : '고른 값이 바뀌면 다시 판단해요';
+  // 창문이 이미 열려 있으면 '여세요' 대신 지금 상태에 맞는 말로 바꿔 보여 준다
+  let title = d.title;
+  if (windowOpen && (d.action === 'open' || d.action === 'short')) title = '지금 환기 중이에요';
+  else if (windowOpen && d.action === 'keep') title = '이제 닫아도 돼요';
+  const a = $('bAction');
+  if (a.textContent !== title) {
+    a.textContent = title;
+    a.classList.remove('changed'); void a.offsetWidth; a.classList.add('changed'); // 바뀔 때만 분필로 쓰는 효과
   }
+  $('board').dataset.action = d.action;
   $('bReasons').replaceChildren(...d.reasons.map((r) => {
     const li = document.createElement('li');
     const who = document.createElement('b'); who.textContent = r.who;
     li.append(who, document.createTextNode(r.text));
     return li;
   }));
-  $('openBtn').textContent = d.minutes ? `창문 열었어요 (${d.minutes}분)` : '창문 열었어요';
+  renderWindow();
 }
+
+// [지금 열까?] — ① 사람 수를 안 골랐고 센서도 없으면 먼저 고르게 한다
+$('askBtn').addEventListener('click', async () => {
+  if (!people && !readings.length) {
+    say('① 지금 사람이 얼마나 있는지 먼저 골라 주세요.', true);
+    document.querySelector('input[name="people"]').focus();
+    return;
+  }
+  asked = true;
+  say('');
+  await refresh();
+  $('answer').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); // 버튼 바로 아래의 답으로
+});
 
 function renderIndoor() {
   const i = last.indoor;
@@ -262,7 +283,7 @@ function renderIndoor() {
   }
 }
 
-// ───────── F-04 창문 열었어요 → 이제 닫으세요 ─────────
+// ───────── F-04 창문 상태 · F-06 사건 기록 ─────────
 function logEvent(event, extra = {}) {
   const e = { event, at: nowText(), state: last?.indoor?.state ?? null, stateKo: last?.indoor?.stateKo ?? null, ...extra };
   const events = load(KEY.events, []);
@@ -270,56 +291,36 @@ function logEvent(event, extra = {}) {
   save(KEY.events, events.slice(-500));
   // 서버에도 남긴다 (Supabase 설정이 없으면 조용히 넘어간다)
   fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: 'event', event, at: e.at, plannedMin: extra.plannedMin ?? null, actualMin: extra.actualMin ?? null, state: e.state, source: extra.source ?? null }) }).catch(() => {});
+    body: JSON.stringify({ kind: 'event', event, at: e.at, state: e.state, source: extra.source ?? null }) }).catch(() => {});
 }
 
-$('openBtn').addEventListener('click', () => {
-  const planned = last?.decision?.minutes || 5;
-  openSession = { openedAt: Date.now(), planned };
-  save(KEY.open, openSession);
-  logEvent('window_open', { plannedMin: planned });
-  tick();
-});
-$('closeBtn').addEventListener('click', () => {
-  const actual = Math.max(0, Math.round((Date.now() - openSession.openedAt) / 60000));
-  logEvent('window_close', { plannedMin: openSession.planned, actualMin: actual });
-  lastVent = nowText();
-  save(KEY.lastVent, lastVent);
-  openSession = null;
-  save(KEY.open, null);
-  document.title = '환기 알리미 — 지금 창문 열까?';
-  tick();
+// 창문 열림 ↔ 닫힘. 몇 분 열지는 정하지 않는다 — 닫은 시각만 '마지막 환기'로 기억해 사람 수 판단에 쓴다
+function setWindow(open) {
+  windowOpen = open;
+  save(KEY.window, open);
+  logEvent(open ? 'window_open' : 'window_close');
+  if (!open) { lastVent = nowText(); save(KEY.lastVent, lastVent); }
+  renderWindow();
   refresh();
-});
+}
+// 머리말 버튼과 답 안의 버튼을 지금 상태에 맞게
+function renderWindow() {
+  const w = $('winBtn');
+  w.textContent = windowOpen ? '창문 열려 있어요' : '창문 닫혀 있어요';
+  w.setAttribute('aria-pressed', String(windowOpen));
+  w.title = windowOpen ? '누르면 닫았다고 기록해요' : '누르면 열었다고 기록해요';
+  $('openBtn').textContent = windowOpen ? '창문 닫았어요' : '창문 열었어요';
+}
+$('winBtn').addEventListener('click', () => setWindow(!windowOpen));
+$('openBtn').addEventListener('click', () => setWindow(!windowOpen));
 $('heaterBtn').addEventListener('click', () => { logEvent('heater_on'); say('히터 켠 시각을 기록했어요.'); });
 
-function beep() {
-  try {
-    const ac = new AudioContext(), o = ac.createOscillator(), g = ac.createGain();
-    o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(ac.destination);
-    o.start(); o.stop(ac.currentTime + 0.4);
-  } catch { /* 소리를 못 내는 환경 */ }
-}
-let beeped = false;
-function tick() {
-  const cd = $('countdown');
-  $('openBtn').hidden = !!openSession;
-  cd.hidden = !openSession;
-  if (!openSession) { beeped = false; return; }
-  const left = openSession.planned * 60000 - (Date.now() - openSession.openedAt);
-  const a = $('bAction');
-  if (left > 0) {
-    const s = Math.ceil(left / 1000);
-    $('cdTime').textContent = `${Math.floor(s / 60)}:${pad(s % 60)}`;
-    a.textContent = `환기 중이에요 · ${openSession.planned}분`;
-    $('board').dataset.action = 'venting';
-  } else {
-    $('cdTime').textContent = '0:00';
-    a.textContent = '이제 닫으세요';
-    $('board').dataset.action = 'close';
-    document.title = '⏰ 이제 닫으세요 — 환기 알리미';
-    if (!beeped) { beep(); beeped = true; }
-  }
+// 머리말 시계
+const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+function tickClock() {
+  const d = new Date();
+  $('cDate').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})`;
+  $('cTime').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 // ───────── F-07 [AI] 교실 상황 알려 주기 ─────────
@@ -356,7 +357,7 @@ function renderSituations() {
   document.querySelectorAll('[data-sit]').forEach((b) => {
     const on = active.includes(b.dataset.sit);
     b.setAttribute('aria-pressed', String(on));
-    b.querySelector('small').textContent = on ? ` · ${Math.ceil((situations[b.dataset.sit] - Date.now()) / 60000)}분 남음` : '';
+    b.querySelector('small').textContent = on ? ` ${Math.ceil((situations[b.dataset.sit] - Date.now()) / 60000)}분` : ''; // 켜진 상황: 남은 시간
   });
   // 30분이 지나 꺼진 상황이 있으면 다시 판단한다
   const key = active.join(',');
@@ -391,6 +392,7 @@ $('sitForm').addEventListener('submit', async (e) => {
     $('sitText').value = '';
     if (j.situation) {
       askedQuestion = null;
+      $('sitFold').open = false; // 알아들었으면 입력칸을 접는다 (되물을 때는 열어 둔다)
       setSituation(j.situation, true, 'ai');
       $('sitMsg').textContent = `AI가 ‘${SIT_KO[j.situation]}’로 알아들었어요. 30분 동안 판단에 넣어요. 틀렸으면 버튼을 눌러 꺼 주세요.`;
     } else if (j.question) {
@@ -411,11 +413,12 @@ $('sitForm').addEventListener('submit', async (e) => {
 });
 
 // ───────── 시작 ─────────
-setInterval(tick, 1000);
+setInterval(tickClock, 1000);
 setInterval(renderSituations, 1000); //                 상황 버튼의 남은 시간
-renderSituations();
-setInterval(() => !demo && refresh(), 60000); //      1분마다 다시 판단
+setInterval(() => !demo && refresh(), 60000); //      1분마다 다시 판단 (센서 값·시간이 흐르므로)
 setInterval(loadOutside, 10 * 60000); //               10분마다 바깥 날씨
 setInterval(loadEarth2, 30 * 60000); //                30분마다 Earth-2
-tick();
+tickClock();
+renderSituations();
+renderWindow();
 loadOutside().then(() => { refresh(); loadEarth2(); });

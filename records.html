@@ -6,6 +6,15 @@
   <title>기록 보기 — 환기 알리미</title>
   <meta name="description" content="교실 온도·습도 기록을 올리면 언제 창문을 열었어야 했는지 보여 주는 서비스" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f3d35'/%3E%3Cpath d='M8 20c4-6 12-6 16 0M10 13c3-3 9-3 12 0' stroke='%23f2f5ef' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <!-- F-08 화면 모드: CSS를 읽기 전에 밝게/어둡게를 먼저 정해, 처음 그릴 때 화면이 깜빡이지 않게 한다 -->
+  <script>
+    (function () {
+      var c;
+      try { c = localStorage.getItem('hwangi.theme'); } catch (e) {} // 'light' | 'dark' | 없음(자동)
+      var dark = c === 'dark' || (c !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    })();
+  </script>
   <link rel="stylesheet" href="fonts/pretendard/pretendardvariable-dynamic-subset.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -15,8 +24,15 @@
       <div>
         <p class="back"><a href="./">← 지금 창문 열까?</a></p>
         <h1>기록 보기</h1>
-        <p class="lead">micro:bit 기록(CSV)을 올리면 그날 교실 상태를 5분마다 되짚어 봐요. 오늘 누른 환기 기록도 여기 모여요.</p>
+        <p class="lead">온도·습도 기록(CSV)을 올리면 그날 교실 상태를 5분마다 되짚어 봐요. 오늘 누른 환기 기록도 여기 모여요.</p>
       </div>
+      <div class="top-right">
+        <!-- F-08 화면 모드 버튼 (theme.js) -->
+        <div class="theme-switch" role="group" aria-label="화면 모드">
+          <button type="button" data-theme-set="auto" aria-pressed="false">자동</button>
+          <button type="button" data-theme-set="light" aria-pressed="false">밝게</button>
+          <button type="button" data-theme-set="dark" aria-pressed="false">어둡게</button>
+        </div>
       <!-- F-01 기록 올리기 -->
       <form class="load" id="loadForm" novalidate>
         <button type="button" class="btn primary" id="sampleBtn">8분대 측정 기록으로 보기</button>
@@ -28,8 +44,9 @@
             <input type="datetime-local" id="startInput" step="1" />
           </label>
         </div>
-        <p class="hint" id="loadHint">micro:bit 기록처럼 <code>Time (seconds)</code> 열만 있으면 시작 시각을 함께 넣어 주세요.</p>
+        <p class="hint" id="loadHint"><code>Time (seconds)</code> 열만 있는 기록은 측정 시작 시각을 함께 넣어 주세요.</p>
       </form>
+      </div>
     </div>
   </header>
 
@@ -131,5 +148,6 @@
   </footer>
 
   <script type="module" src="records.js"></script>
+  <script type="module" src="theme.js"></script>
 </body>
 </html>
