@@ -14,31 +14,77 @@
     <div class="wrap top-inner">
       <div>
         <h1>환기 알리미</h1>
-        <p class="lead">교실 온도·습도 기록을 올리면, 언제 창문을 열었어야 했는지 보여 줘요.</p>
+        <p class="lead">micro:bit 센서를 연결하면, 지금 교실 상태와 창문 안내를 칠판에 보여 줘요.</p>
       </div>
-      <!-- F-01 기록 올리기 -->
-      <form class="load" id="loadForm" novalidate>
-        <button type="button" class="btn primary" id="sampleBtn">8분대 측정 기록으로 보기</button>
-        <div class="upload">
-          <label class="btn" for="fileInput">내 CSV 올리기</label>
-          <input type="file" id="fileInput" accept=".csv,text/csv" hidden />
-          <label class="start">
-            <span>측정 시작 시각</span>
-            <input type="datetime-local" id="startInput" step="1" />
-          </label>
+      <!-- F-05 실시간 모드: 센서 연결 · 시연 입력 -->
+      <div class="live-controls">
+        <div class="live-buttons">
+          <button type="button" class="btn primary" id="connectBtn">센서 연결</button>
+          <button type="button" class="btn" id="demoBtn">시연 입력</button>
         </div>
-        <p class="hint" id="loadHint">micro:bit 기록처럼 <code>Time (seconds)</code> 열만 있으면 시작 시각을 함께 넣어 주세요.</p>
-      </form>
+        <p class="live-status" id="liveStatus" data-state="idle" role="status">연결 전</p>
+      </div>
     </div>
   </header>
 
   <main class="wrap">
+    <!-- F-05 실시간 칠판: 마지막 5분 칸의 AI 판정과 안내 -->
+    <section class="live" aria-labelledby="liveTitle">
+      <h2 class="sr" id="liveTitle">지금 교실</h2>
+      <p class="message" id="liveMsg" role="status" aria-live="polite"></p>
+      <div class="board-wrap">
+        <div class="board" aria-live="polite">
+          <div class="board-top">
+            <span class="board-time" id="liveTime">--:--</span>
+            <span class="board-reading" id="liveReading"></span>
+          </div>
+          <p class="board-state" id="liveState"><span class="dot"></span><span class="txt">판정 준비 중 (0/6)</span></p>
+          <p class="board-action" id="liveAction">판정 준비 중 (0/6)</p>
+          <p class="board-reason" id="liveReason">위의 ‘센서 연결’을 눌러 micro:bit을 연결하세요.</p>
+        </div>
+        <div class="tray" aria-hidden="true"></div>
+      </div>
+      <!-- F-06 사건 기록: 누르면 시각과 함께 저장 → 모델을 다시 학습할 때 실제 정답으로 쓴다 -->
+      <div class="events">
+        <span class="events-label">교실에서 한 일</span>
+        <button type="button" class="btn" data-event="window_open">창문 열었어요</button>
+        <button type="button" class="btn" data-event="window_close">창문 닫았어요</button>
+        <button type="button" class="btn" data-event="heater_on">히터 켰어요</button>
+        <button type="button" class="btn ghost" id="clearBtn">센서 기록 지우기</button>
+      </div>
+      <p class="hint" id="eventMsg" role="status"></p>
+    </section>
+
+    <!-- 지난 기록 다시 보기 (시연용): F-01 ~ F-04 -->
+    <section class="replay" aria-labelledby="replayTitle">
+      <div class="replay-head">
+        <div>
+          <h2 id="replayTitle">지난 기록 다시 보기 <small>시연용</small></h2>
+          <p class="sub">저장해 둔 온도·습도 기록을 올리면, 언제 창문을 열었어야 했는지 보여 줘요.</p>
+        </div>
+        <!-- F-01 기록 올리기 -->
+        <form class="load" id="loadForm" novalidate>
+          <button type="button" class="btn primary" id="sampleBtn">8분대 측정 기록으로 보기</button>
+          <div class="upload">
+            <label class="btn" for="fileInput">내 CSV 올리기</label>
+            <input type="file" id="fileInput" accept=".csv,text/csv" hidden />
+            <label class="start">
+              <span>측정 시작 시각</span>
+              <input type="datetime-local" id="startInput" step="1" />
+            </label>
+          </div>
+          <p class="hint" id="loadHint">micro:bit 기록처럼 <code>Time (seconds)</code> 열만 있으면 시작 시각을 함께 넣어 주세요.</p>
+        </form>
+      </div>
+    </section>
+
     <p class="message" id="message" role="status" aria-live="polite"></p>
 
     <!-- 날짜 고르기: 아래 칠판·리포트·그래프가 모두 이 날짜를 따른다 -->
     <nav class="days" id="dayTabs" aria-label="날짜 고르기" hidden></nav>
 
-    <section class="stage">
+    <!-- 기록을 불러오기 전에는 숨겨 둔다 (첫 화면에 칠판이 두 개 보이지 않게) -->
+    <section class="stage" id="stage" hidden>
       <!-- F-02 재생 모드: 그 순간 교실 앞 화면에 뜰 안내 -->
       <div class="board-wrap">
         <div class="board" id="board" aria-live="polite">
@@ -121,5 +167,6 @@
   </footer>
 
   <script type="module" src="app.js"></script>
+  <script type="module" src="live.js"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-// 시험 T-03~T-06: 서버 함수가 요청을 제대로 받고, 잘못된 요청은 막는가?
+// 시험 T-03~T-08: 서버 함수가 요청을 제대로 받고, 잘못된 요청은 막는가?
 // 실행: (다른 창에서 node dev-server.mjs 를 켠 뒤)  node tests/api_smoke.mjs [주소]
 import fs from 'node:fs';
 
@@ -30,3 +30,16 @@ check('T-05 GET 요청 → 405', (await fetch(BASE + '/api/classify')).status ==
 const fb = await post('/api/feedback', { kind: 'segment', segmentStart: '2026-11-19 09:45', segmentEnd: '2026-11-19 10:10', state: 'falling', verdict: 'up', note: '이때 창문 열었음' });
 check('T-06 피드백 저장 요청', [201, 503].includes(fb.status), `(${fb.status} ${fb.json?.error || 'ok'})`);
 check('T-06 잘못된 피드백 → 400', (await post('/api/feedback', { kind: 'hack', verdict: 'up' })).status === 400);
+
+// T-07 F-06 사건 기록: kind 'event'는 종류·시각만 맞으면 저장, 틀리면 400
+const ev = await post('/api/feedback', { kind: 'event', eventType: 'window_open', eventTime: '2026-11-19 09:30', note: '시험' });
+check('T-07 사건 저장 요청', [201, 503].includes(ev.status), `(${ev.status} ${ev.json?.error || 'ok'})`);
+check('T-07 없는 사건 종류 → 400', (await post('/api/feedback', { kind: 'event', eventType: 'door_open', eventTime: '2026-11-19 09:30' })).status === 400);
+check('T-07 사건 시각 없음 → 400', (await post('/api/feedback', { kind: 'event', eventType: 'heater_on' })).status === 400);
+
+// T-08 F-05 실시간 판정: 최근 2시간(24칸)만 보내도 마지막 줄이 판정되고, live 요청은 sessions에 쌓지 않는다
+const i0925 = rows.findIndex((r) => r.time.startsWith('2026-11-19 09:25'));
+const lv = await post('/api/classify', { fileName: '시연 입력', rows: rows.slice(i0925 - 23, i0925 + 1), live: true });
+const lastRow = lv.json?.results.at(-1);
+check('T-08 실시간 24칸 → 마지막 줄 "창문을 여세요"', lv.status === 200 && lastRow?.advice.action === 'open', `(${lastRow?.time} ${lastRow?.state} ${lastRow?.advice.title})`);
+check('T-08 live 요청은 sessionId 없음', lv.json?.sessionId === null);

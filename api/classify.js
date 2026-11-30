@@ -20,8 +20,9 @@ export default async function handler(req, res) {
   const out = analyze(body.rows); // ← AI 모델이 도는 곳
 
   // 판정 기록 저장 (실패해도 결과는 보여 준다)
+  // live: true = 실시간 모드. 5분마다 같은 기록을 다시 보내므로 sessions에 쌓지 않는다
   let sessionId = null;
-  if (supabaseReady()) {
+  if (supabaseReady() && body.live !== true) {
     try {
       sessionId = await insertRow('sessions', {
         file_name: String(body.fileName || '').slice(0, 120) || null,

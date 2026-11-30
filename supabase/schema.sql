@@ -14,17 +14,25 @@ create table if not exists public.sessions (
 );
 
 -- 2) feedback: 판정이 맞았는지(👍/👎)와 메모 — 사용자 테스트 기록 + HAIP 재학습용 실제 정답
+--    kind = 'event'는 실시간 모드에서 누른 사건 버튼(창문 열었어요·닫았어요·히터 켰어요) — 모델 재학습 때 실제 정답으로 쓴다
 create table if not exists public.feedback (
   id            uuid primary key default gen_random_uuid(),
   created_at    timestamptz not null default now(),
   session_id    uuid references public.sessions(id) on delete set null,
-  kind          text not null check (kind in ('segment', 'overall')),
-  segment_start text,             -- 구간 시작 (예: 2026-11-19 09:45)
+  kind          text not null check (kind in ('segment', 'overall', 'event')),
+  segment_start text,             -- 구간 시작 (예: 2026-11-19 09:45). 사건이면 사건이 일어난 시각
   segment_end   text,
   state         text,             -- AI가 낸 상태 (stable / gentle rise / sharp rise / falling)
+  event_type    text check (event_type in ('window_open', 'window_close', 'heater_on')),
   verdict       text check (verdict in ('up', 'down')),
   note          text check (char_length(note) <= 300)
 );
+
+-- ※ 예전 schema.sql로 이미 테이블을 만들었다면, 아래 세 줄만 따로 Run 하면 된다
+--   (위의 create table은 테이블이 이미 있으면 아무것도 바꾸지 않기 때문)
+-- alter table public.feedback drop constraint if exists feedback_kind_check;
+-- alter table public.feedback add constraint feedback_kind_check check (kind in ('segment', 'overall', 'event'));
+-- alter table public.feedback add column if not exists event_type text check (event_type in ('window_open', 'window_close', 'heater_on'));
 
 -- 접근 규칙: RLS를 켜고 정책(policy)을 만들지 않는다
 -- → 브라우저용(publishable/anon) 키로는 읽기·쓰기 모두 막힘

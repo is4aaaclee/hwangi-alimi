@@ -47,6 +47,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* display:grid 등이 hidden을 덮어쓰지 않게 */
 body { margin: 0; background: var(--page); color: var(--ink); font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
 h1, h2, p { margin: 0; }
 button, input, select { font: inherit; color: inherit; }
@@ -180,6 +181,28 @@ th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); 
 .overall-row { display: flex; gap: 8px; }
 .empty { color: var(--ink-2); font-size: 15px; padding: 8px 0; }
 
+/* ── F-05 실시간 모드 ── */
+.live-controls { display: grid; gap: 8px; justify-items: end; }
+.live-buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+.live-status { font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.live-status::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--hair-strong); }
+.live-status[data-state='connected']::before { background: #1f9d55; }
+.live-status[data-state='demo']::before { background: var(--st-gentle); }
+.live-status[data-state='lost'], .live-status[data-state='unsupported'] { color: #c43334; }
+.live-status[data-state='lost']::before, .live-status[data-state='unsupported']::before { background: #dc3c3d; }
+/* F-06 사건 버튼: 칠판 아래 */
+.events { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+.events-label { font-size: 14px; font-weight: 600; color: var(--ink-2); margin-right: 4px; }
+.events .btn { padding: 12px 18px; }
+.btn.ghost { margin-left: auto; border-color: transparent; background: none; color: var(--ink-2); font-weight: 500; font-size: 14px; }
+#eventMsg { margin-top: 6px; min-height: 1.6em; }
+
+/* ── 지난 기록 다시 보기 (시연용) ── */
+.replay { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--hair-strong); margin-bottom: 16px; }
+.replay-head { display: flex; gap: 24px; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; }
+.replay h2 { font-size: 21px; font-weight: 720; }
+.replay h2 small { font-size: 13px; font-weight: 600; color: var(--ink-2); border: 1px solid var(--hair-strong); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 3px; }
+
 .foot { padding: 28px 0 40px; color: var(--ink-2); font-size: 13px; }
 
 @media (max-width: 900px) {
@@ -188,6 +211,7 @@ th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); 
   .load .hint { text-align: left; }
   .upload { justify-content: flex-start; }
   .seg { grid-template-columns: 1fr; }
+  .live-controls { justify-items: start; }
 }
 @media (max-width: 520px) {
   .wrap { width: calc(100% - 24px); }
@@ -195,4 +219,6 @@ th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); 
   .facts { grid-template-columns: 1fr; }
   .player { flex-wrap: wrap; }
   #scrub { flex-basis: 100%; }
+  .events .btn { flex: 1 1 40%; justify-content: center; }
+  .btn.ghost { margin-left: 0; }
 }

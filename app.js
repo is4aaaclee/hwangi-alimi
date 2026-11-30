@@ -117,7 +117,7 @@ $('fileInput').addEventListener('change', async (ev) => {
 
 // ───────── 결과 보여 주기 ─────────
 function showAll() {
-  ['dayTabs', 'player', 'report', 'chartPanel', 'feedbackPanel'].forEach((id) => ($(id).hidden = false));
+  ['stage', 'dayTabs', 'player', 'report', 'chartPanel', 'feedbackPanel'].forEach((id) => ($(id).hidden = false));
   const tabs = $('dayTabs');
   tabs.replaceChildren(
     ...data.days.map((d) => {
