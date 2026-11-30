@@ -1,5 +1,5 @@
-// 환기 알리미 화면
-// F-01 기록 올리고 판정 요청 · F-02 재생 모드(칠판) · F-03 하루 리포트 · F-04 판정 피드백
+// 기록 보기 화면 (v1.0의 첫 화면을 옮김)
+// F-01 기록 올리고 판정 요청 · F-02 재생 모드(칠판) · F-03 하루 리포트 · F-04 판정 피드백 · F-06 이 기기의 환기 기록
 const $ = (id) => document.getElementById(id);
 const CLS = { stable: 's-stable', 'gentle rise': 's-gentle', 'sharp rise': 's-sharp', falling: 's-falling' };
 const FILL = { stable: 'var(--st-stable)', 'gentle rise': 'var(--st-gentle)', 'sharp rise': 'var(--st-sharp)', falling: 'var(--st-falling)' };
@@ -117,7 +117,7 @@ $('fileInput').addEventListener('change', async (ev) => {
 
 // ───────── 결과 보여 주기 ─────────
 function showAll() {
-  ['stage', 'dayTabs', 'player', 'report', 'chartPanel', 'feedbackPanel'].forEach((id) => ($(id).hidden = false));
+  ['dayTabs', 'player', 'report', 'chartPanel', 'feedbackPanel'].forEach((id) => ($(id).hidden = false));
   const tabs = $('dayTabs');
   tabs.replaceChildren(
     ...data.days.map((d) => {
@@ -523,3 +523,24 @@ $('overallForm').addEventListener('submit', async (e) => {
     $('overallMsg').textContent = err.message;
   }
 });
+
+// ───────── F-06 이 기기에서 누른 환기 기록 (첫 화면이 localStorage에 남긴 것) ─────────
+function renderEvents() {
+  let events = [];
+  try { events = JSON.parse(localStorage.getItem('hwangi.events') || '[]'); } catch { events = []; }
+  const t = $('eventTable');
+  const NAME = { window_open: '창문 열었어요', window_close: '창문 닫았어요', heater_on: '히터 켰어요' };
+  const head = el('tr');
+  ['시각', '누른 것', '안내한 시간', '실제로 연 시간', '그때 AI 상태'].forEach((h) => head.append(el('th', null, h)));
+  const rowsEl = events.slice().reverse().map((e) => {
+    const tr = el('tr');
+    [e.at, NAME[e.event] || e.event, e.plannedMin != null ? `${e.plannedMin}분` : '–', e.actualMin != null ? `${e.actualMin}분` : '–', e.stateKo || '–'].forEach((v) => tr.append(el('td', null, v)));
+    return tr;
+  });
+  const thead = el('thead'), tbody = el('tbody');
+  thead.append(head);
+  if (rowsEl.length) tbody.append(...rowsEl);
+  else { const tr = el('tr'); const td = el('td', 'empty', '아직 누른 기록이 없어요.'); td.colSpan = 5; tr.append(td); tbody.append(tr); }
+  t.replaceChildren(thead, tbody);
+}
+renderEvents();

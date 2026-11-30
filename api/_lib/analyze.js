@@ -1,6 +1,6 @@
 // 기록 한 묶음을 받아: 검사 → 특징 계산 → AI 판정 → 안내 규칙 → 하루 리포트
 import { createRequire } from 'node:module';
-import { computeFeatures, absHumidity } from './features.js';
+import { computeFeatures, absHumidity, LOOKBACK_MIN } from './features.js';
 import { predict } from './forest.js';
 import { adviceFor, STATE_INFO, RULES } from './rules.js';
 
@@ -8,7 +8,6 @@ const require = createRequire(import.meta.url);
 export const model = require('./model.json'); // HAIP 모델 (tools/export_model.py로 만듦)
 
 export const MAX_ROWS = 5000; // 5분 간격으로 약 17일
-const STEP_MIN = 5;
 const TIME_RE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 // "2026-11-19 09:55:02" → 비교용 분(minute). 시간대 변환 없이 적힌 시각 그대로 쓴다
@@ -38,8 +37,11 @@ export function analyze(rawRows) {
 
   const feats = computeFeatures(rows);
   const warnings = [];
-  const gaps = feats.filter((f, i) => f === null && i >= 5).length;
-  if (gaps > 0) warnings.push(`5분 간격이 끊긴 곳이 있어 ${gaps}줄은 판정하지 못했어요.`);
+  // 기록 간격(분): 5분 기록이면 5, micro:bit 1분 기록이면 1 — 구간 길이 계산에 쓴다
+  const gapsAll = rows.slice(1).map((r, i) => r.minutes - rows[i].minutes).sort((a, b) => a - b);
+  const STEP_MIN = Math.max(1, Math.round(gapsAll[Math.floor(gapsAll.length / 2)] || 5));
+  const gaps = feats.filter((f, i) => f === null && rows[i].minutes - rows[0].minutes >= LOOKBACK_MIN).length;
+  if (gaps > 0) warnings.push(`기록이 끊긴 곳이 있어 ${gaps}줄은 판정하지 못했어요.`);
 
   // 1) 줄마다 AI 판정 + 안내
   let prevState = null, runStart = 0;
@@ -83,10 +85,10 @@ export function analyze(rawRows) {
     }
   });
 
-  return { results, segments: segments.filter((s) => s.state !== null), alerts, days: dailyReports(results, segments, alerts), warnings };
+  return { results, segments: segments.filter((s) => s.state !== null), alerts, days: dailyReports(results, segments, alerts, STEP_MIN), warnings, stepMin: STEP_MIN };
 }
 
-function dailyReports(results, segments, alerts) {
+function dailyReports(results, segments, alerts, STEP_MIN) {
   const byDate = {};
   results.forEach((r) => (byDate[r.time.slice(0, 10)] ??= []).push(r));
   return Object.entries(byDate).map(([date, rs]) => {

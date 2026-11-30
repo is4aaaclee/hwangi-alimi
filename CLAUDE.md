@@ -1,56 +1,59 @@
-# 환기 알리미 — Claude 작업 안내
+# CLAUDE.md — 환기 알리미 (JOINT 연합프로젝트 8분대 · PPSD)
 
-교실 온도·습도로 8분대 HAIP 교실 상태 분류 모델(랜덤포레스트)을 돌려 창문 안내를 보여 주는 웹 서비스.
-정적 화면(`index.html`·`style.css`·`app.js`·`live.js`) + Vercel 서버 함수(`api/`) + Supabase 저장. 빌드 단계 없음, 외부 패키지 없음.
-자세한 구조·API·배포 순서는 `README.md`.
+이 파일은 claude.ai 대화에서 이어받은 작업 메모다. 새 세션은 먼저 이 파일과 `_handover/HISTORY.md`를 읽는다.
 
-## 기능
+## 나(사용자)와 과제
+- 고등학생, 분대의 **PPSD 자리** (HAIP는 다른 분대원). 과목: PPSD (Principles and Practice of SW Development), 2026-2학기
+- JOINT 연합프로젝트: DS(데이터 진단) → HAIP(AI 처방) → **PPSD(소프트웨어로 치료)**. PPSD는 HAIP 모델을 웹 서비스로 감싸 배포하고, 실제 사용자 피드백으로 고친다
+- 기간: 2026-11-09 ~ 12-05 (제출 기한은 별도 안내). 제출물: **결과보고서 PDF**(먼저) → **결과포스터 PDF**(보고서 요약)
+- 과제 원문: `_handover/docs/과제자료/` (과제 안내 2개, 작성 가이드 2개, 보고서 템플릿, 포스터 구조 예시 2개). 처음 기획서: `_handover/docs/분대자료/처음_기획서.pdf`
+
+## 반드시 지킬 과제 규칙
+- 같은 분대 HAIP 모델을 먼저 쓴다 (지금 그렇게 하고 있음). 바꾸면 같은 테스트 자료로 비교한 결과와 이유를 쓴다
+- 배포는 Vercel 기본. 분대원이 아닌 **실제 사용자 5명 이상** 테스트, 피드백으로 고친 **v1.1** 배포, GitHub 태그 v1.0·v1.1
+- 숫자는 실제로 잰 값만. 사람 이름 금지(역할로). **API 키·비밀번호는 코드·커밋·캡처·문서 어디에도 넣지 않는다**
+- 기능 번호(F-01…)를 보고서·포스터 전체에서 똑같이 쓴다
+- 보고서: A4 8~12쪽, 11pt, Google Docs 템플릿, 부록 없음, 핵심 코드 한 곳 30줄 이하 + 줄마다 내 말로 설명. **"내가 설명할 수 있는 것만 쓴다"** → 코드를 바꿀 때는 내가 이해할 수 있게 한국어 주석과 설명을 함께 줄 것
+- 포스터: A2 세로, 영어+한국어 병기, 제목 72pt·칸 제목 36pt·본문 20pt·표/코드/캡션 16pt 이상, 배포 주소 넣지 않음, 구조는 예시와 같게 디자인은 새로
+- 보고서 8장: Claude Code에 맡긴 것 / 직접 한 것 표 + 대표 프롬프트 2~3개 → 중요한 프롬프트는 기록해 둘 것
+
+## 서비스 (v2, 2026-11-30 방향 전환 — 코드 완성 · 배포 전)
+v1(11/18~20 기록 되짚기)은 "매일 쓸 수 없다"는 이유로 첫 화면에서 내리고 records.html로 옮겼다.
+v2 첫 화면: **지금 창문 열까?** — 교실 안(micro:bit 1분 측정 + 8분대 HAIP 모델, 없으면 사람 수) × 바깥(Open-Meteo 날씨·미세먼지 + AI 예보: Earth-2 Colab 서버 → 없으면 ECMWF AIFS) → "지금 N분 여세요 / 3분만 / 그대로 / 닫아 두세요 / 이제 닫으세요" + 창문 열었어요→N분 카운트다운→이제 닫으세요.
+원칙: 덥다·춥다(사람이 느끼는 것)는 말하지 않는다. 못 느끼는 것(탁해지는 공기, 닫을 때)만 알려 준다.
+다른 분대 '창문 타이밍'(Earth-2 바깥 판단, 사람 수 선택, 열기→닫기)의 흐름을 참고함 — 선생님 허락. 플러스 알파 = 교실 안 HAIP 판단, 우리 교실 기록으로 계산한 열 시간, Colab이 꺼져도 AIFS로 AI 예보 유지.
 
 | 번호 | 기능 | 파일 |
 |---|---|---|
-| F-01 | 기록 올리고 상태 판정 **[AI]** | `app.js` → `api/classify.js` |
-| F-02 | 재생 모드(칠판) **[AI]** | `app.js` |
-| F-03 | 하루 환기 리포트 | `app.js`, `api/_lib/analyze.js` |
-| F-04 | 판정 피드백(👍/👎·메모) | `app.js` → `api/feedback.js` |
-| F-05 | 실시간 상태 판정 **[AI]** — micro:bit(Web Serial 115200, "온도,습도") → 5분 칸 → localStorage → `/api/classify { live: true }` | `live.js` |
-| F-06 | 사건 기록 — '창문 열었어요·닫았어요·히터 켰어요' → `/api/feedback { kind: 'event' }` | `live.js` → `api/feedback.js` |
+| F-01 [AI] | 지금 창문 열까? | `main.js` refresh/renderBoard → `api/decide.js` → `api/_lib/decide.js` |
+| F-02 [AI] | 교실 안 (micro:bit Web Serial + HAIP / 사람 수) | `main.js`, `api/_lib/features.js`(시각 기준), `forest.js`, `rules.js` |
+| F-03 [AI] | 바깥 (날씨·미세먼지·AI 예보) | `api/outside.js` → `api/_lib/outside.js`, `main.js` loadEarth2 |
+| F-04 | 창문 열었어요 → 이제 닫으세요 | `main.js` tick, `api/_lib/cooling.js`(N분) |
+| F-05 [AI] | 기록 보기 (v1 화면) | `records.html`, `records.js` → `api/classify.js` |
+| F-06 | 사건 기록 | `main.js` logEvent → `api/feedback.js` (kind 'event') |
 
-F-01~F-04는 '지난 기록 다시 보기(시연용)', F-05·F-06이 첫 화면의 실시간 모드다.
+- 저장: `supabase/schema.sql`(새 프로젝트) / `supabase/migrate_v2.sql`(v1 테이블이 이미 있으면)
+- 환경 변수: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, (선택) `SCHOOL_LAT`, `SCHOOL_LON`
+- 판단 규칙·근거·API: `README.md`
 
-## 꼭 지킬 것
-
-- **키를 어디에도 넣지 않는다.** Supabase secret 키는 Vercel 환경 변수(`SUPABASE_URL`, `SUPABASE_SECRET_KEY`)에만 있다. 코드·커밋·채팅·README에 키나 Supabase 주소를 쓰지 않는다. 키가 필요하면 사용자가 `! vercel env add ...`로 직접 넣는다.
-- **공개 저장소다.** 커밋 작성자는 GitHub noreply 이메일. 학교 계정 이메일·실명을 파일이나 커밋에 넣지 않는다. `_handover/`, `클라우드_세션_메모_*.md`, `VSCode_첫_메시지.txt`, `.env*`, `.vercel/`은 git에 올리지 않는다.
-- **코드 주석은 한국어로**, 학생이 발표 때 설명할 수 있게 "무엇을·왜"를 쓴다. 화면 문구도 쉬운 한국어(해요체).
-- **큰 변경은 계획을 먼저 보여 주고 확인을 받은 뒤** 고친다.
-- 데이터는 화면에 넣을 때 `textContent`로만 넣는다 (`innerHTML` 금지).
-
-## 서로 맞춰야 하는 것
-
-- 사건 종류 `window_open` / `window_close` / `heater_on`: `api/feedback.js`의 `EVENTS` = `supabase/schema.sql`의 `event_type` check = `live.js`의 `EVENT_KO`.
-- `feedback.kind` 값: `feedback.js` 검사 = `schema.sql` check (`segment`, `overall`, `event`).
-- 5분 간격·6칸(30분) 기준: `api/_lib/features.js`(간격 4~6분, 앞 5칸 준비 중) = `live.js`의 `STEP_MIN`·`NEED`·`readyCount`.
-- 온도·습도 범위(-20~60℃, 0~100%): `analyze.js`의 `validateRows` = `live.js`의 `handleLine`.
-- `schema.sql`을 바꾸면 이미 만든 DB용 `alter` 문도 같은 파일에 주석으로 남긴다.
-
-## 모델
-
-- `api/_lib/model.json` = HAIP 노트북과 같은 코드·`random_state`로 다시 학습한 나무 200그루. 손으로 고치지 않는다.
-- 바꿀 때: `python tools/export_model.py --joblib state_classifier.joblib` → `node tests/verify_port.mjs`가 587/587이어야 한다.
-- 안내 규칙(사람이 정한 것)은 `api/_lib/rules.js` — 모델과 따로 고칠 수 있다.
-
-## 실행·시험
-
+## 명령어
 ```bash
-node dev-server.mjs                        # http://localhost:3000 (Vercel과 같은 req/res)
-node tests/verify_port.mjs                 # T-01·T-02 모델 이식 확인
-node tests/api_smoke.mjs [주소]             # T-03~T-08 서버 함수 (dev-server 켠 상태에서, 주소를 주면 배포본 시험)
+OUTSIDE_FIXTURE=tests/fixtures/outside.json node dev-server.mjs   # 가짜 날씨로 로컬 실행
+node tests/verify_port.mjs      # 587/587 + 0.978 (시각 기준 특징으로도 그대로)
+node tests/decide_cases.mjs     # 판단 시험 9개
+node tests/api_smoke.mjs [주소]
+python tools/fit_cooling.py     # ★ 아직 안 함: 열 시간 계수 k (인터넷 필요)
 ```
 
-Supabase 환경 변수가 없으면 피드백·사건 저장은 503이 정상이다 (시험은 201 또는 503을 통과로 본다).
+## 다음 할 일 (12/5까지)
+1. `python tools/fit_cooling.py` 실행 → cooling.json의 k 확인 (지금은 null이라 바깥 기온 규칙으로 N분을 정함)
+2. Open-Meteo 문서(URL 생성기)에서 AIFS `models` 값 확인 → `api/_lib/outside.js` AIFS_MODELS
+3. Supabase migrate_v2.sql 실행 → 배포 → `node tests/api_smoke.mjs <주소>` → 태그 v2.0 (보고서의 v1.0)
+4. DS에게 받은 센서 블록으로 micro:bit 프로그램 완성(README) → 교실에서 크롬으로 연결 확인
+5. 사용자 5명 이상 테스트 (교실에서 켜 두거나 '시연 입력') → 피드백 반영 v1.1
+6. 결과보고서 → 포스터. 바뀐 점: `_handover/HISTORY.md` 6번
 
-## 배포
-
-- Vercel 프로젝트 `hwangi-alimi` (Framework Preset: Other, 빌드 없음). 주소 https://hwangi-alimi.vercel.app
-- `vercel deploy` (프리뷰) → 확인 → `vercel deploy --prod`. 배포 뒤 `node tests/api_smoke.mjs https://hwangi-alimi.vercel.app`.
-- 버전 태그: `v1.0` (F-01~F-04), 실시간 모드가 들어간 뒤 `v1.1`.
+## 주의
+- 상태 라벨은 K-means로 만든 것(실제 사건 아님) — 결과를 과장하지 말 것
+- 판단 기준 10분/15분/18℃, 사람 수 20·40·60분, 미세먼지 36·81은 사람이 정한 값 — AI 성능과 구분해서 설명
+- DS 데이터 시각: `Time (seconds)` + 시작 2026-11-18 16:00:00 (KST, 시간대 변환 없이 처리)

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>환기 알리미 — 교실 기록으로 보는 환기 타이밍</title>
-  <meta name="description" content="교실 온도·습도 기록을 올리면 언제 창문을 열었어야 했는지 보여 주는 서비스" />
+  <title>환기 알리미 — 지금 창문 열까?</title>
+  <meta name="description" content="교실 안 공기(micro:bit + AI)와 바깥 날씨·미세먼지·AI 예보를 함께 보고, 지금 창문을 열지와 몇 분 열지 알려 주는 서비스" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f3d35'/%3E%3Cpath d='M8 20c4-6 12-6 16 0M10 13c3-3 9-3 12 0' stroke='%23f2f5ef' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="fonts/pretendard/pretendardvariable-dynamic-subset.css" />
   <link rel="stylesheet" href="style.css" />
@@ -14,159 +14,132 @@
     <div class="wrap top-inner">
       <div>
         <h1>환기 알리미</h1>
-        <p class="lead">micro:bit 센서를 연결하면, 지금 교실 상태와 창문 안내를 칠판에 보여 줘요.</p>
+        <p class="lead">교실 안 공기와 바깥 날씨를 함께 보고, 지금 열지와 몇 분 열지 알려 줘요.</p>
       </div>
-      <!-- F-05 실시간 모드: 센서 연결 · 시연 입력 -->
-      <div class="live-controls">
-        <div class="live-buttons">
-          <button type="button" class="btn primary" id="connectBtn">센서 연결</button>
-          <button type="button" class="btn" id="demoBtn">시연 입력</button>
-        </div>
-        <p class="live-status" id="liveStatus" data-state="idle" role="status">연결 전</p>
-      </div>
+      <nav class="topnav"><a class="btn" href="records.html">기록 보기</a></nav>
     </div>
   </header>
 
   <main class="wrap">
-    <!-- F-05 실시간 칠판: 마지막 5분 칸의 AI 판정과 안내 -->
-    <section class="live" aria-labelledby="liveTitle">
-      <h2 class="sr" id="liveTitle">지금 교실</h2>
-      <p class="message" id="liveMsg" role="status" aria-live="polite"></p>
-      <div class="board-wrap">
-        <div class="board" aria-live="polite">
-          <div class="board-top">
-            <span class="board-time" id="liveTime">--:--</span>
-            <span class="board-reading" id="liveReading"></span>
-          </div>
-          <p class="board-state" id="liveState"><span class="dot"></span><span class="txt">판정 준비 중 (0/6)</span></p>
-          <p class="board-action" id="liveAction">판정 준비 중 (0/6)</p>
-          <p class="board-reason" id="liveReason">위의 ‘센서 연결’을 눌러 micro:bit을 연결하세요.</p>
-        </div>
-        <div class="tray" aria-hidden="true"></div>
-      </div>
-      <!-- F-06 사건 기록: 누르면 시각과 함께 저장 → 모델을 다시 학습할 때 실제 정답으로 쓴다 -->
-      <div class="events">
-        <span class="events-label">교실에서 한 일</span>
-        <button type="button" class="btn" data-event="window_open">창문 열었어요</button>
-        <button type="button" class="btn" data-event="window_close">창문 닫았어요</button>
-        <button type="button" class="btn" data-event="heater_on">히터 켰어요</button>
-        <button type="button" class="btn ghost" id="clearBtn">센서 기록 지우기</button>
-      </div>
-      <p class="hint" id="eventMsg" role="status"></p>
-    </section>
-
-    <!-- 지난 기록 다시 보기 (시연용): F-01 ~ F-04 -->
-    <section class="replay" aria-labelledby="replayTitle">
-      <div class="replay-head">
-        <div>
-          <h2 id="replayTitle">지난 기록 다시 보기 <small>시연용</small></h2>
-          <p class="sub">저장해 둔 온도·습도 기록을 올리면, 언제 창문을 열었어야 했는지 보여 줘요.</p>
-        </div>
-        <!-- F-01 기록 올리기 -->
-        <form class="load" id="loadForm" novalidate>
-          <button type="button" class="btn primary" id="sampleBtn">8분대 측정 기록으로 보기</button>
-          <div class="upload">
-            <label class="btn" for="fileInput">내 CSV 올리기</label>
-            <input type="file" id="fileInput" accept=".csv,text/csv" hidden />
-            <label class="start">
-              <span>측정 시작 시각</span>
-              <input type="datetime-local" id="startInput" step="1" />
-            </label>
-          </div>
-          <p class="hint" id="loadHint">micro:bit 기록처럼 <code>Time (seconds)</code> 열만 있으면 시작 시각을 함께 넣어 주세요.</p>
-        </form>
-      </div>
-    </section>
-
     <p class="message" id="message" role="status" aria-live="polite"></p>
 
-    <!-- 날짜 고르기: 아래 칠판·리포트·그래프가 모두 이 날짜를 따른다 -->
-    <nav class="days" id="dayTabs" aria-label="날짜 고르기" hidden></nav>
-
-    <!-- 기록을 불러오기 전에는 숨겨 둔다 (첫 화면에 칠판이 두 개 보이지 않게) -->
-    <section class="stage" id="stage" hidden>
-      <!-- F-02 재생 모드: 그 순간 교실 앞 화면에 뜰 안내 -->
-      <div class="board-wrap">
-        <div class="board" id="board" aria-live="polite">
-          <div class="board-top">
-            <span class="board-time" id="bTime">--:--</span>
-            <span class="board-reading" id="bReading"></span>
+    <!-- F-01 [AI] 지금 창문 열까? — 교실 안 × 바깥을 합친 판단 -->
+    <section class="board-wrap">
+      <div class="board" id="board">
+        <div class="board-top">
+          <span class="board-time" id="bTime">--:--</span>
+          <span class="board-reading" id="bUpdated">판단을 불러오는 중이에요</span>
+        </div>
+        <p class="board-action" id="bAction" aria-live="polite">지금 창문 열까?</p>
+        <ul class="board-reasons" id="bReasons"></ul>
+        <!-- F-04 창문 열었어요 → N분 뒤 이제 닫으세요 -->
+        <div class="board-actions">
+          <button type="button" class="btn chalk" id="openBtn">창문 열었어요</button>
+          <div class="countdown" id="countdown" hidden>
+            <span class="cd-label">닫을 때까지</span>
+            <span class="cd-time" id="cdTime">5:00</span>
+            <button type="button" class="btn chalk" id="closeBtn">창문 닫았어요</button>
           </div>
-          <p class="board-state" id="bState"><span class="dot"></span><span class="txt">기록을 불러오면 이 칠판에 그때그때 안내가 나와요</span></p>
-          <p class="board-action" id="bAction">환기 알리미</p>
-          <p class="board-reason" id="bReason">위의 ‘8분대 측정 기록으로 보기’를 눌러 시작하세요.</p>
-        </div>
-        <div class="tray" aria-hidden="true"></div>
-        <div class="player" id="player" hidden>
-          <button type="button" class="btn play" id="playBtn" aria-pressed="false">▶ 재생</button>
-          <label class="speed">
-            <span class="sr">재생 속도</span>
-            <select id="speedSel">
-              <option value="600">천천히</option>
-              <option value="250" selected>보통</option>
-              <option value="90">빠르게</option>
-            </select>
-          </label>
-          <input type="range" id="scrub" min="0" max="0" value="0" aria-label="재생 위치" />
         </div>
       </div>
-
-      <!-- F-03 하루 환기 리포트 -->
-      <aside class="report" id="report" hidden>
-        <h2 id="rTitle">하루 리포트</h2>
-        <dl class="facts">
-          <div><dt>창문 열기 안내</dt><dd id="rOpen"></dd></div>
-          <div><dt>환기·식는 중</dt><dd id="rVent"></dd></div>
-          <div><dt>가장 오래 데워진 때</dt><dd id="rWarm"></dd></div>
-          <div><dt>학교 기준 밖 시간</dt><dd id="rOut"></dd></div>
-        </dl>
-        <div class="mix">
-          <p class="mix-title">상태별 시간</p>
-          <div class="segbar" id="rBar"></div>
-          <ul class="legend" id="rLegend"></ul>
-        </div>
-        <p class="tip" id="rTip"></p>
-      </aside>
+      <div class="tray" aria-hidden="true"></div>
     </section>
 
-    <section class="panel" id="chartPanel" hidden>
-      <div class="panel-head">
-        <h2>온도와 습도의 흐름</h2>
-        <p class="sub">위 띠의 색이 AI가 판정한 교실 상태예요. 그래프를 누르면 칠판이 그 시각으로 옮겨 가요.</p>
+    <!-- F-07 [AI] 교실 상황 알려 주기 — 센서가 못 재는 것을 사람이 알려 준다. 누른 상황은 30분 동안 판단에 들어간다 -->
+    <section class="situations" aria-labelledby="sitTitle">
+      <div class="sit-head">
+        <h2 id="sitTitle">교실 상황 알려 주기</h2>
+        <p class="sub">센서가 모르는 걸 알려 주세요. 누른 상황은 30분 동안 판단에 들어가요. 다시 누르면 꺼져요.</p>
       </div>
-      <div class="chart" id="chart" tabindex="0" aria-label="온도·절대습도 그래프. 왼쪽·오른쪽 화살표로 시각을 옮겨요."></div>
-      <div class="tooltip" id="tooltip" hidden></div>
-      <details class="table-view">
-        <summary>5분 단위 표로 보기</summary>
-        <div class="table-scroll"><table id="dataTable"></table></div>
-      </details>
-    </section>
-
-    <!-- F-04 판정이 맞았는지 피드백 -->
-    <section class="panel" id="feedbackPanel" hidden>
-      <div class="panel-head">
-        <h2>이 판정, 맞았나요?</h2>
-        <p class="sub">그때 교실에 있었다면 알려 주세요. 모은 의견은 모델을 다시 학습할 때 정답으로 써요.</p>
+      <!-- 버튼 이름(data-sit)은 api/_lib/decide.js의 SITUATIONS와 같아야 한다 -->
+      <div class="sit-buttons">
+        <button type="button" class="btn" data-sit="purifier_red" aria-pressed="false">공기청정기가 빨간색이에요<small></small></button>
+        <button type="button" class="btn" data-sit="heater_broken" aria-pressed="false">히터가 안 돼요<small></small></button>
+        <button type="button" class="btn" data-sit="dirty_smell" aria-pressed="false">교실이 더러워요·냄새나요<small></small></button>
+        <button type="button" class="btn" data-sit="stuffy_sleepy" aria-pressed="false">답답하고 졸려요<small></small></button>
+        <button type="button" class="btn" data-sit="too_cold" aria-pressed="false">너무 추워요<small></small></button>
       </div>
-      <ol class="segments" id="segments"></ol>
-      <form class="overall" id="overallForm">
-        <label for="overallNote">서비스 전체에 대한 한 줄 의견</label>
-        <div class="overall-row">
-          <input id="overallNote" maxlength="300" placeholder="예: 안내 문장이 길어서 멀리서 안 보여요" />
-          <button class="btn" type="submit">의견 보내기</button>
-        </div>
-        <p class="hint" id="overallMsg" role="status"></p>
+      <!-- 자유 입력: 서버(api/situation.js)에서 AI가 위 상황 중 하나로 바꾼다 -->
+      <form class="sit-form" id="sitForm">
+        <label class="sr" for="sitText">교실 상황을 문장으로 쓰기</label>
+        <input id="sitText" maxlength="200" autocomplete="off" placeholder="버튼에 없으면 문장으로 써 주세요 (예: 애들이 다 졸고 있어요)" />
+        <button class="btn" type="submit" id="sitSend">AI에게 알려 주기</button>
       </form>
+      <p class="hint">이름 같은 개인정보는 쓰지 마세요. 쓴 문장은 저장하지 않아요.</p>
+      <p class="sit-msg" id="sitMsg" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="cards">
+      <!-- F-02 [AI] 교실 안 — micro:bit + HAIP 모델, 없으면 사람 수 -->
+      <article class="card" id="indoorCard">
+        <div class="card-head">
+          <h2>교실 안</h2>
+          <span class="chip" id="stateChip" hidden><i class="key"></i><span></span></span>
+        </div>
+        <!-- 사람 수 선택: 센서가 없어도 바로 쓸 수 있게 카드 맨 위에 둔다 -->
+        <fieldset class="people">
+          <legend>지금 교실에 사람은?</legend>
+          <label><input type="radio" name="people" value="few" /> 적음</label>
+          <label><input type="radio" name="people" value="some" /> 보통</label>
+          <label><input type="radio" name="people" value="many" /> 많음</label>
+        </fieldset>
+        <p class="hint">센서가 없거나 아직 25분 치가 모이지 않았으면 사람 수와 마지막 환기 시각으로 어림해요.</p>
+        <!-- 센서 값·판정 준비 막대: 값이 들어올 때만 보인다 (메뉴를 접어 둬도 보이게 메뉴 밖에 둠) -->
+        <dl class="readings" id="readings" hidden>
+          <div><dt>온도</dt><dd id="rTemp">–</dd></div>
+          <div><dt>습도</dt><dd id="rHumid">–</dd></div>
+          <div><dt>공기 속 수증기</dt><dd id="rAbs">–</dd></div>
+        </dl>
+        <div class="ready" id="ready" hidden>
+          <div class="ready-bar"><span id="readyFill"></span></div>
+          <p class="hint" id="readyText"></p>
+        </div>
+        <!-- 접는 메뉴: micro:bit이 있는 교실만 쓰므로 처음엔 접어 둔다 (<details>는 눌러서 펴고 접는 HTML 기본 상자) -->
+        <details class="sensor-menu">
+          <!-- 접혀 있어도 연결 상태를 알 수 있게 제목 옆에 상태를 붙인다 -->
+          <summary>센서가 있으면 <span class="sensor-badge" id="sensorBadge">· 연결 안 됨</span></summary>
+          <div class="sensor-row">
+            <button type="button" class="btn primary" id="connectBtn">micro:bit 연결</button>
+            <button type="button" class="btn" id="demoBtn">시연 입력</button>
+            <span class="hint" id="sensorStatus">연결 안 됨</span>
+          </div>
+        </details>
+        <button type="button" class="btn small" id="heaterBtn">히터 켰어요</button>
+      </article>
+
+      <!-- F-03 [AI] 바깥 — 날씨·미세먼지·AI 날씨 예보 -->
+      <article class="card" id="outsideCard">
+        <div class="card-head">
+          <h2>바깥</h2>
+          <span class="hint" id="outTime"></span>
+        </div>
+        <dl class="readings">
+          <div><dt>기온</dt><dd id="oTemp">–</dd></div>
+          <div><dt>비</dt><dd id="oRain">–</dd></div>
+          <div><dt>초미세먼지</dt><dd id="oPm">–</dd></div>
+        </dl>
+        <p class="mix-title" id="aiTitle">AI 예보</p>
+        <ol class="strip" id="aiStrip"></ol>
+        <details class="earth2">
+          <summary>Earth-2 예보 서버 연결 (선택)</summary>
+          <p class="hint">Colab에서 Earth-2 노트북을 켜고 받은 공개 주소를 넣으면 그 예보를 먼저 써요. 꺼져 있으면 ECMWF AIFS 예보로 대신해요.</p>
+          <form class="overall-row" id="earth2Form">
+            <input id="earth2Url" type="url" placeholder="https://xxxx.gradio.live" aria-label="Earth-2 서버 주소" />
+            <button class="btn" type="submit">연결</button>
+          </form>
+          <p class="hint" id="earth2Status"></p>
+        </details>
+      </article>
     </section>
   </main>
 
   <footer class="foot">
-    <div class="wrap" id="modelInfo">
-      판정: 8분대 HAIP 교실 상태 분류 모델(랜덤포레스트) · 서버 함수에서 실행 · 상태는 K-means로 만든 라벨을 배운 추정이에요.
+    <div class="wrap">
+      <p>참고용 안내예요. 교실 상황과 선생님 판단을 먼저 따라 주세요.</p>
+      <p id="sources">교실 안 판정: 8분대 HAIP 교실 상태 분류 모델(랜덤포레스트) · 날씨·미세먼지: Open-Meteo (CC BY 4.0), 미세먼지는 CAMS 예보 모델 값(측정소 실측 아님) · AI 예보: ECMWF AIFS / NVIDIA Earth-2 FourCastNet</p>
     </div>
   </footer>
 
-  <script type="module" src="app.js"></script>
-  <script type="module" src="live.js"></script>
+  <script type="module" src="main.js"></script>
 </body>
 </html>

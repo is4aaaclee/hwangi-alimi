@@ -2,3 +2,5 @@ tests/
 tools/
 docs/
 dev-server.mjs
+_handover/
+CLAUDE.md
